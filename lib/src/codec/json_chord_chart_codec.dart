@@ -10,10 +10,12 @@ import 'chord_parser.dart';
 ///   "key": "Gm",
 ///   "time": "4/4",
 ///   "sections": [
-///     { "label": "A", "bars": [ {"chords": ["C-7"]}, {"chords": ["F7"]} ] }
+///     { "label": "A", "bars": [ {"chords": ["C-7"]}, {"chords": ["F7", "Bb"], "beats": [3, 1]} ] }
 ///   ]
 /// }
 /// ```
+/// `beats` (temps de chaque accord) est facultatif : absent, les temps de la
+/// mesure sont répartis d'office.
 class JsonChordChartCodec implements ChordChartCodec {
   const JsonChordChartCodec();
 
@@ -50,7 +52,9 @@ class JsonChordChartCodec implements ChordChartCodec {
     final chords = (map['chords'] as List<dynamic>? ?? [])
         .map((c) => ChordParser.parse(c as String))
         .toList();
-    return Bar(chords);
+    final beats = (map['beats'] as List<dynamic>?)?.whereType<int>().toList();
+    return Bar(chords,
+        beats: beats != null && beats.length == chords.length ? beats : null);
   }
 
   Map<String, dynamic> _chartToMap(ChordChart chart) => {
@@ -62,7 +66,10 @@ class JsonChordChartCodec implements ChordChartCodec {
               if (s.label != null) 'label': s.label,
               'bars': [
                 for (final b in s.bars)
-                  {'chords': [for (final c in b.chords) c.raw]},
+                  {
+                    'chords': [for (final c in b.chords) c.raw],
+                    if (b.beats != null) 'beats': b.beats,
+                  },
               ],
             },
         ],

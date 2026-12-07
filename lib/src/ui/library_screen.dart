@@ -102,11 +102,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
     return FutureBuilder<List<Song>>(
       future: _songsFuture,
       builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
-        }
         if (snapshot.hasError) {
           return Center(child: Text('Erreur : ${snapshot.error}'));
+        }
+        // Pendant un rechargement, la liste précédente reste affichée.
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
         }
         final songs = _filter(snapshot.data!);
         return Column(
@@ -154,6 +155,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             builder: (_) => ChartScreen(
                               song: songs[i],
                               repository: _repository,
+                              onChartSaved: _reload,
                             ),
                           ),
                         ),

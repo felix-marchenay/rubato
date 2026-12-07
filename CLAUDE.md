@@ -55,7 +55,7 @@ Tout est centralisé dans `lib/src/ui/theme.dart` (`RubatoPalette`, `RubatoType`
 - `lib/src/ui/` : `library_screen.dart`, `chart_screen.dart` (sélecteur 3 vues
   **Grille · Paroles · Mélodie**), `online_search_screen.dart` (recherche en ligne),
   `listen_screen.dart` (écoute au micro), `practice_view.dart` (entraînement
-  sur la grille), `widgets/` (`chord_grid_view`, `lyric_sheet_view`,
+  sur la grille), `chart_editor_screen.dart` (édition de grille), `widgets/` (`chord_grid_view`, `lyric_sheet_view`,
   `lyrics_pane`, `score_view`, `meta_chip`, `pill_toggle`, `listening_widgets`,
   `update_banner`).
 - `backend/` : **backend Go** de recherche en ligne (stdlib pure, zéro dépendance).
@@ -224,7 +224,26 @@ accompagnement / mélodie / basse-batterie, son, pièges, références).
 
 ## Représentations & contenu
 
-- **Grille** : `assets/charts/<id>.json` (`{key,time,sections:[{label,bars:[{chords:[…]}]}]}`).
+- **Grille** : `assets/charts/<id>.json` (`{key,time,sections:[{label,bars:[{chords:[…],beats:[…]}]}]}`).
+  `beats` (temps de chaque accord) est facultatif : absent, `Bar.beatsIn` répartit
+  d'office (parts égales, reste aux premiers : 3 accords en 4/4 → 2+1+1). La
+  grille donne à chaque accord une largeur proportionnelle à ses temps, un trait
+  par temps dessous (laiton si la mesure n'a pas le compte de la signature).
+  Les sources texte du backend (UG, e-chords…) n'ont pas de barres de mesure :
+  **un accord = une mesure** ; seuls iReal / The Session ont de vraies mesures.
+
+## Édition de grille
+
+Crayon de l'écran morceau (vue Grille) → `ui/chart_editor_screen.dart`, qui
+réutilise `ChordGridView` en mode `GridEditing` (tout se touche). Feuilles :
+mesure (accords, temps ± qui gardent le total via `rebalanceBeats`, insérer,
+dupliquer, fusionner, un accord par mesure, couper la section, supprimer),
+section (repère, monter/descendre, dupliquer, fusionner, supprimer), tonalité,
+signature. Annuler/rétablir (modèle immuable, opérations pures dans
+`domain/chart_edit.dart`). L'enregistrement passe par
+`LibraryRepository.saveChart` → bibliothèque perso ; pour un morceau du
+catalogue, la grille perso passe devant l'asset. Pas encore de « revenir à
+l'original ». « Créer une grille » sur un morceau qui n'en a pas.
 - **Paroles** : `assets/lyrics/<id>.pro` (**ChordPro**, accords entre crochets).
   Récupérables via **LRCLIB** (bouton dans la vue) et **conservées en local**
   (fichier `.pro` sur Android, `localStorage` sur web). Permission INTERNET dans le

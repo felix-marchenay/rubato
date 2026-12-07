@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/library_repository.dart';
 import '../domain/chord_chart.dart';
 import '../domain/song.dart';
+import 'chart_editor_screen.dart';
 import 'practice_view.dart';
 import 'theme.dart';
 import 'widgets/chord_grid_view.dart';
@@ -18,7 +19,15 @@ class ChartScreen extends StatefulWidget {
   final Song song;
   final LibraryRepository repository;
 
-  const ChartScreen({super.key, required this.song, required this.repository});
+  /// Appelé après l'enregistrement d'une grille modifiée.
+  final VoidCallback? onChartSaved;
+
+  const ChartScreen({
+    super.key,
+    required this.song,
+    required this.repository,
+    this.onChartSaved,
+  });
 
   @override
   State<ChartScreen> createState() => _ChartScreenState();
@@ -34,8 +43,49 @@ class _ChartScreenState extends State<ChartScreen> {
   Representation? get _score => widget.song.primaryScore;
 
   // Chargée une fois : l'écran se reconstruit souvent (changement de vue).
-  late final Future<ChordChart>? _chart =
-      _grid == null ? null : widget.repository.loadChart(_grid!);
+  // Remplacée par la grille modifiée après enregistrement.
+  late Future<ChordChart>? _chart = _grid == null
+      ? null
+      : widget.repository.loadChart(_grid!);
+
+  Future<void> _edit() async {
+    ChordChart current;
+    try {
+      current = _chart == null
+          ? ChordChart(
+              time: const TimeSignature(4, 4),
+              sections: [Section(label: 'A', bars: const [])],
+            )
+          : await _chart!;
+    } catch (_) {
+      return; // grille illisible : l'erreur est déjà affichée
+    }
+    if (!mounted) return;
+    final edited = await Navigator.of(context).push<ChordChart>(
+      MaterialPageRoute(
+        builder: (_) =>
+            ChartEditorScreen(chart: current, title: widget.song.title),
+      ),
+    );
+    if (edited == null || !mounted) return;
+    final ok = await widget.repository.saveChart(widget.song, edited);
+    if (!mounted) return;
+    setState(() {
+      _chart = Future.value(edited);
+      _mode = _ViewMode.grid;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Grille enregistrée.'
+              : 'Grille modifiée, mais le stockage local est indisponible : '
+                    'elle ne sera pas conservée.',
+        ),
+      ),
+    );
+    if (ok) widget.onChartSaved?.call();
+  }
 
   @override
   void initState() {
@@ -44,10 +94,10 @@ class _ChartScreenState extends State<ChartScreen> {
     _mode = _grid != null
         ? _ViewMode.grid
         : widget.song.primaryLyrics != null
-            ? _ViewMode.lyrics
-            : _score != null
-                ? _ViewMode.melody
-                : _ViewMode.lyrics;
+        ? _ViewMode.lyrics
+        : _score != null
+        ? _ViewMode.melody
+        : _ViewMode.lyrics;
   }
 
   @override
@@ -65,7 +115,10 @@ class _ChartScreenState extends State<ChartScreen> {
             Text(
               song.title,
               style: RubatoType.serif(
-                  size: 19, weight: FontWeight.w600, color: p.ink),
+                size: 19,
+                weight: FontWeight.w600,
+                color: p.ink,
+              ),
               overflow: TextOverflow.ellipsis,
             ),
             if (song.artist != null)
@@ -77,7 +130,14 @@ class _ChartScreenState extends State<ChartScreen> {
           ],
         ),
         actions: [
-          if (_mode == _ViewMode.grid && _grid != null)
+          if (_mode == _ViewMode.grid && _chart != null && !_practicing)
+            IconButton(
+              onPressed: _edit,
+              icon: const Icon(Icons.edit_outlined),
+              color: p.brass,
+              tooltip: 'Modifier la grille',
+            ),
+          if (_mode == _ViewMode.grid && _chart != null)
             IconButton(
               onPressed: () => setState(() => _practicing = !_practicing),
               icon: Icon(_practicing ? Icons.close : Icons.graphic_eq),
@@ -121,7 +181,14 @@ class _ChartScreenState extends State<ChartScreen> {
     switch (_mode) {
       case _ViewMode.grid:
         if (_chart == null) {
-          return const _Message('Pas de grille d\'accords pour ce morceau.');
+          return _Message(
+            'Pas de grille d\'accords pour ce morceau.',
+            action: OutlinedButton.icon(
+              onPressed: _edit,
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              label: const Text('Créer une grille'),
+            ),
+          );
         }
         return FutureBuilder<ChordChart>(
           future: _chart,
@@ -163,17 +230,24 @@ class _ChartScreenState extends State<ChartScreen> {
 
 class _Message extends StatelessWidget {
   final String text;
-  const _Message(this.text);
+  final Widget? action;
+  const _Message(this.text, {this.action});
 
   @override
   Widget build(BuildContext context) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
             text,
             textAlign: TextAlign.center,
             style: TextStyle(color: context.palette.inkMuted, height: 1.4),
           ),
-        ),
-      );
+          if (action != null) ...[const SizedBox(height: 16), action!],
+        ],
+      ),
+    ),
+  );
 }
