@@ -7,7 +7,15 @@ import '../theme.dart';
 class MetaChip extends StatelessWidget {
   final String label;
   final String value;
-  const MetaChip({super.key, required this.label, required this.value});
+
+  /// Petit crayon à droite : l'étiquette se touche pour être modifiée.
+  final bool editable;
+  const MetaChip({
+    super.key,
+    required this.label,
+    required this.value,
+    this.editable = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -28,8 +36,15 @@ class MetaChip extends StatelessWidget {
           Text(
             value,
             style: RubatoType.serif(
-                size: 15, weight: FontWeight.w600, color: p.ink),
+              size: 15,
+              weight: FontWeight.w600,
+              color: p.ink,
+            ),
           ),
+          if (editable) ...[
+            const SizedBox(width: 6),
+            Icon(Icons.edit_outlined, size: 14, color: p.inkMuted),
+          ],
         ],
       ),
     );

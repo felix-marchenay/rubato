@@ -132,6 +132,19 @@ class LibraryRepository {
     return catalog.loadScoreSource(rep);
   }
 
+  // --- Édition -------------------------------------------------------------
+
+  /// Enregistre une grille modifiée dans la bibliothèque perso. Pour un morceau
+  /// du catalogue, elle passe devant celle de l'asset (voir [_merge]).
+  Future<bool> saveChart(Song song, ChordChart chart) => addRepresentation(
+        songId: song.id,
+        title: song.title,
+        artist: song.artist,
+        tags: song.tags,
+        type: RepresentationType.chordGrid,
+        content: _chartCodec.encode(chart),
+      );
+
   // --- Ajout depuis la recherche en ligne ---------------------------------
 
   /// Enregistre le contenu d'une représentation et met à jour l'index.
