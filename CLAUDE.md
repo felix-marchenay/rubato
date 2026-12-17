@@ -78,7 +78,7 @@ Détails complets dans [`backend/README.md`](backend/README.md) ; l'essentiel :
   résultats** (`{title,artist,source,content}` au format pivot), un seul
   aller-retour.
 - **Sources** : corpus **iReal Pro embarqué** (go:embed,
-  ~6 100 grilles : jazz, pop, Brésil, latin, blues, country, manouche, chanson…,
+  ~42 000 grilles : jazz, pop, Brésil, latin, blues, country, manouche, chanson…,
   instantané, vraies mesures), **e-chords**, **Cifra Club**,
   **Ultimate Guitar**, **GuitareTab**, **Songsterr** (accords structurés), **La Boîte à
   chansons** (répertoire francophone), **The Session** (airs trad, vraies

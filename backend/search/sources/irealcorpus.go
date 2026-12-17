@@ -12,10 +12,10 @@ import (
 	"rubato/search"
 )
 
-// Corpus iReal Pro **embarqué dans le binaire** (go:embed) : ~6 100 grilles
+// Corpus iReal Pro **embarqué dans le binaire** (go:embed) : ~42 000 grilles
 // (jazz, pop, Brésil, latin, blues, country, manouche, chanson…) pré-parsées
-// depuis les playlists officielles et celles du forum iReal Pro par
-// `scripts/build_ireal_corpus.py`.
+// depuis les playlists officielles et tout le forum iReal Pro par
+// `scripts/build_ireal_corpus.py`. ~46 Mo de tas une fois chargé.
 //
 // C'est la source de grilles la plus fiable et la seule instantanée :
 //   - pas d'appel réseau, donc jamais en échec ni bloquée par un anti-bot ;
@@ -33,6 +33,10 @@ const irealMaxSongs = 8
 
 //go:embed data/ireal-index.json data/ireal-charts.json
 var irealFS embed.FS
+
+// PreloadIRealCorpus charge le corpus en arrière-plan (~0,4 s, 42 000
+// grilles) pour que la première recherche n'attende pas.
+func PreloadIRealCorpus() { go loadIRealCorpus() }
 
 // IRealCorpusSearcher cherche dans le corpus embarqué.
 type IRealCorpusSearcher struct{}

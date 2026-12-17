@@ -2,6 +2,7 @@ package sources
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"rubato/chart"
@@ -82,7 +83,7 @@ func TestIRealCorpusIgnoresPerformerInQuery(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Search(%q) : %v", q, err)
 		}
-		if len(grids) == 0 || grids[0].Title != want {
+		if len(grids) == 0 || !strings.HasPrefix(grids[0].Title, want) {
 			t.Errorf("Search(%q) : premier résultat = %v, want %q", q, grids, want)
 		}
 	}

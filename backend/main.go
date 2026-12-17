@@ -64,6 +64,7 @@ func main() {
 		return
 	}
 
+	sources.PreloadIRealCorpus()
 	addr := listenAddr()
 	srv := &http.Server{
 		Addr:              addr,

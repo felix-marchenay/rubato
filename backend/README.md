@@ -50,7 +50,7 @@ Le `Dockerfile` ne sert **qu'au déploiement** : en dev, le service `backend` du
 
 | Source           | Nature   | Comment                                                        |
 |------------------|----------|----------------------------------------------------------------|
-| `irealpro`       | grilles  | **corpus embarqué** (go:embed), ~6 100 grilles (jazz, pop, Brésil, latin, blues, country, manouche, chanson…), hors-ligne, vraies mesures — répond en millisecondes |
+| `irealpro`       | grilles  | **corpus embarqué** (go:embed), ~42 000 grilles (jazz, pop, Brésil, latin, blues, country, manouche, chanson…), hors-ligne, vraies mesures — répond en millisecondes |
 | `echords`        | grilles  | API JSON d'e-chords, feuille « accords entre crochets »        |
 | `cifraclub`      | grilles  | index Solr public + page `imprimir.html`, accords en `<b>`      |
 | `ultimateguitar` | grilles  | JSON embarqué `js-store` de la page, accords `[ch]…[/ch]`       |
@@ -381,7 +381,7 @@ réduite. Le backend lit `PORT` (injecté par Fly et compagnie) et retombe sur
 
 ## Le corpus iReal embarqué
 
-`search/sources/data/ireal-{index,charts}.json` (~5,4 Mo) sont **compilés dans le
+`search/sources/data/ireal-{index,charts}.json` (~36 Mo, ~46 Mo de tas une fois chargés) sont **compilés dans le
 binaire** par `go:embed`. Ils sont produits par
 `python3 scripts/build_ireal_corpus.py` (page officielle des « main playlists »
 + threads playlist du forum iReal Pro, toutes pages → parser `irealb://` de `scripts/import_irealpro.py`). Relancer le script

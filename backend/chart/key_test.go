@@ -3,6 +3,7 @@ package chart
 import (
 	"encoding/json"
 	"os"
+	"slices"
 	"testing"
 )
 
@@ -45,18 +46,31 @@ func TestParseAndNormalizeKey(t *testing.T) {
 	}
 }
 
-// Garde-fou de précision sur le corpus iReal embarqué (tonalités connues).
+// Garde-fou de précision sur le Jazz 1460 officiel du corpus iReal (tag
+// « standard ») : tonalités relues, contrairement à celles du forum.
 func TestEstimateKeyOnIRealCorpus(t *testing.T) {
 	raw, err := os.ReadFile("../search/sources/data/ireal-charts.json")
-	if err != nil {
+	rawIndex, ierr := os.ReadFile("../search/sources/data/ireal-index.json")
+	if err != nil || ierr != nil {
 		t.Skip("corpus absent")
 	}
 	var charts map[string]Chart
+	var index []struct {
+		ID   string   `json:"id"`
+		Tags []string `json:"tags"`
+	}
 	if err := json.Unmarshal(raw, &charts); err != nil {
 		t.Fatal(err)
 	}
+	if err := json.Unmarshal(rawIndex, &index); err != nil {
+		t.Fatal(err)
+	}
 	ok, total := 0, 0
-	for _, c := range charts {
+	for _, e := range index {
+		if !slices.Contains(e.Tags, "standard") {
+			continue
+		}
+		c := charts[e.ID]
 		want := NormalizeKey(c.Key)
 		if want == "" {
 			continue
