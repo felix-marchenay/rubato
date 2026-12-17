@@ -58,6 +58,38 @@ void main() {
   });
 
   group('searchStream', () {
+    test('tonalité de la grille et tonalité originale, même arrivée après',
+        () async {
+      final service = RemoteCatalogService(
+        transport: FakeChannel([
+          const SseFrame(
+              SseEvents.result,
+              '{"type":"chordGrid","title":"Creep","artist":"Radiohead",'
+                  '"source":"guitaretab","content":"{}","key":"A",'
+                  '"keyEstimated":true}'),
+          const SseFrame(
+              SseEvents.key,
+              '{"title":"Creep","artist":"Radiohead","key":"G",'
+                  '"mode":"major","source":"hooktheory"}'),
+          result('chordGrid', 'Creep', 'Radiohead', 'echords'),
+          const SseFrame(SseEvents.done, '{}'),
+        ]),
+      );
+
+      final events = await service.searchStream('creep').toList();
+      final songs = events.whereType<SearchSongs>().last.songs;
+
+      expect(songs, hasLength(2));
+      expect(songs.every((s) => s.originalKey?.key == 'G'), isTrue);
+      final grid = songs.first.contents[RepresentationType.chordGrid]!;
+      expect(grid.key, 'A');
+      expect(grid.keyEstimated, isTrue);
+      // Survit au cache.
+      final back = RemoteSong.fromJson(songs.first.toJson())!;
+      expect(back.originalKey?.key, 'G');
+      expect(back.contents[RepresentationType.chordGrid]?.keyEstimated, isTrue);
+    });
+
     test('agrège les résultats au fil de l\'eau, un morceau à la fois',
         () async {
       final channel = FakeChannel([
@@ -156,3 +188,4 @@ void main() {
     await expectLater(stream.toList(), throwsA(isNot(isA<UnsupportedError>())));
   });
 }
+

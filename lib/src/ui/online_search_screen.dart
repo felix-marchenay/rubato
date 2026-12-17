@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import '../data/library_repository.dart';
 import '../data/remote_catalog_service.dart';
 import '../data/search_cache.dart';
+import '../domain/musical_key.dart';
 import '../domain/song.dart';
 import 'chart_screen.dart';
+import 'source_label.dart';
 import 'theme.dart';
 
 /// Recherche de morceaux en ligne via le backend Go.
@@ -149,6 +151,7 @@ class _OnlineSearchScreenState extends State<OnlineSearchScreen> {
           artist: song.artist,
           type: type,
           content: remote.content,
+          source: remote.source,
         );
         if (ok) {
           added.add(type);
@@ -181,7 +184,8 @@ class _OnlineSearchScreenState extends State<OnlineSearchScreen> {
       artist: song.artist,
       representations: [
         for (final t in added)
-          LibraryRepository.storeRepresentation(song.id, t),
+          LibraryRepository.storeRepresentation(song.id, t,
+              source: song.sourceOf(t)),
       ],
     );
     await Navigator.of(context).push(MaterialPageRoute(
@@ -423,6 +427,34 @@ class _ResultTile extends StatelessWidget {
     RepresentationType.score,
   ];
 
+  /// « Grille · Guitaretab · ≈Em » : la tonalité de la grille, « ≈ » si elle
+  /// est estimée d'après les accords.
+  String _pillLabel(RepresentationType t) {
+    final content = song.contents[t]!;
+    final key = content.key;
+    return [
+      _labels[t]!,
+      sourceLabel(content.source),
+      if (key != null) '${content.keyEstimated ? '≈' : ''}$key',
+    ].join(' · ');
+  }
+
+  /// « Original : F#m (Hooktheory) — grille 2 demi-tons plus bas ».
+  String? _originalLine() {
+    final original = song.originalKey;
+    if (original == null) return null;
+    final head = 'Original : ${original.key} (${sourceLabel(original.source)})';
+    final origKey = MusicalKey.parse(original.key);
+    final gridKey =
+        MusicalKey.parse(song.contents[RepresentationType.chordGrid]?.key);
+    if (origKey == null || gridKey == null) return head;
+    final shift = gridKey.shiftFrom(origKey);
+    if (shift == 0) return '$head — grille dans le ton';
+    final n = shift.abs();
+    return '$head — grille $n demi-ton${n > 1 ? 's' : ''} '
+        '${shift > 0 ? 'plus haut' : 'plus bas'}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
@@ -456,10 +488,17 @@ class _ResultTile extends StatelessWidget {
                     // La source est affichée avec la pastille : deux grilles du
                     // même morceau viennent parfois de sites différents.
                     for (final t in _order)
-                      if (song.has(t))
-                        _Pill(label: '${_labels[t]!} · ${song.sourceOf(t)}'),
+                      if (song.has(t)) _Pill(label: _pillLabel(t)),
                   ],
                 ),
+                if (_originalLine() case final line?) ...[
+                  const SizedBox(height: 6),
+                  Text(line,
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: p.brass,
+                          fontStyle: FontStyle.italic)),
+                ],
               ],
             ),
           ),

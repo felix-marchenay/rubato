@@ -50,10 +50,11 @@ Le `Dockerfile` ne sert **qu'au déploiement** : en dev, le service `backend` du
 
 | Source           | Nature   | Comment                                                        |
 |------------------|----------|----------------------------------------------------------------|
-| `irealpro`       | grilles  | **corpus embarqué** (go:embed), ~1 700 standards jazz, hors-ligne, vraies mesures — répond en millisecondes |
+| `irealpro`       | grilles  | **corpus embarqué** (go:embed), ~6 100 grilles (jazz, pop, Brésil, latin, blues, country, manouche, chanson…), hors-ligne, vraies mesures — répond en millisecondes |
 | `echords`        | grilles  | API JSON d'e-chords, feuille « accords entre crochets »        |
 | `cifraclub`      | grilles  | index Solr public + page `imprimir.html`, accords en `<b>`      |
 | `ultimateguitar` | grilles  | JSON embarqué `js-store` de la page, accords `[ch]…[/ch]`       |
+| `guitaretab`     | grilles  | guitaretab.com, HTML simple ; pages « chords » seules, une ligne = un `<span class="js-tab-row">` |
 | `songsterr`      | grilles  | API JSON de recherche + état JSON de la page « chords » : accords **structurés** (fondamentale, type, basse) |
 | `boiteachansons` | grilles  | répertoire **francophone** ; recherche en POST (JSON), accords dans `data-a` |
 | `thesession`     | grilles  | airs trad irlandais, API JSON ouverte ; accords et **vraies mesures** lus dans l'ABC |
@@ -66,6 +67,24 @@ formats de feuille se partagent deux lecteurs dans `chart` : `TaggedSource`
 `SectionsFromChordLines` (lignes d'accords pures : Ultimate Guitar). Songsterr
 (feuille déjà structurée) et The Session (ABC) alimentent directement un
 `chart.Builder` / des sections.
+
+### Tonalités
+
+- **Chaque grille** porte sa tonalité (`key`) : celle de la source, remise en
+  graphie commune (`chart.NormalizeKey`), sinon **estimée** d'après les accords
+  (`chart.EstimateKey` : profils de Krumhansl + premier/dernier accord +
+  cadences V7 → I ; `keyEstimated: true`, écrite aussi dans le contenu).
+  Mesuré sur le corpus iReal : ~77 % exact en jazz, ~93 % en country, erreurs
+  surtout entre relatifs (Do / La m). Les sources texte donnent souvent la
+  grille **avec capo** (Wonderwall en Em au lieu de F#m).
+- **Tonalité de l'original** : `search.KeyFinder`, branché par
+  `Engine.WithKeyFinder`. Implémentation `hooktheory` : les TheoryTab sont
+  relevés sur l'enregistrement, et chaque section y est écrite « key of F#
+  minor ». L'URL se déduit de l'artiste et du titre
+  (`/theorytab/view/oasis/wonderwall`, `songIdentity` retire « (Live) »,
+  « feat. … », les compositeurs entre parenthèses) ; 404 = inconnu. Au plus
+  10 morceaux par recherche, cache mémoire (hits et ratés). Les recherches
+  partent au fil des grilles reçues, en parallèle des sources lentes.
 
 Certaines recherches sont floues ou trop strictes, d'où quelques ajustements :
 
@@ -117,12 +136,15 @@ différence, d'où un flux **Server-Sent Events** : chaque source publie dès
 qu'elle a fini.
 
 ```
-event: result   data: {"type":"chordGrid","title":…,"artist":…,"source":…,"content":…}
+event: result   data: {"type":"chordGrid","title":…,"artist":…,"source":…,"content":…,"key":"G","keyEstimated":true}
+event: key      data: {"title":…,"artist":…,"key":"F#m","mode":"minor","source":"hooktheory","url":…}
 event: source   data: {"source":"echords","count":2,"ms":5032}
 event: done     data: {"chordGrids":4,"lyrics":2,"melodies":0}
 ```
 
 - `result` — un résultat de plus (`type` = `chordGrid` | `lyrics` | `score`) ;
+- `key` — la tonalité de l'**enregistrement original** d'un (titre, artiste)
+  déjà envoyé (le batch `/search` les rend dans `originalKeys`) ;
 - `source` — une source vient de finir : combien de résultats (`count`), en
   combien de temps, et `error` si elle a échoué ;
 - `done` — fin du flux, le serveur ferme. **Le client doit fermer aussi** :
@@ -359,10 +381,10 @@ réduite. Le backend lit `PORT` (injecté par Fly et compagnie) et retombe sur
 
 ## Le corpus iReal embarqué
 
-`search/sources/data/ireal-{index,charts}.json` (~1,4 Mo) sont **compilés dans le
+`search/sources/data/ireal-{index,charts}.json` (~5,4 Mo) sont **compilés dans le
 binaire** par `go:embed`. Ils sont produits par
-`python3 scripts/build_ireal_corpus.py` (threads « méga-playlist » du forum iReal
-Pro → parser `irealb://` de `scripts/import_irealpro.py`). Relancer le script
+`python3 scripts/build_ireal_corpus.py` (page officielle des « main playlists »
++ threads playlist du forum iReal Pro, toutes pages → parser `irealb://` de `scripts/import_irealpro.py`). Relancer le script
 suffit à rafraîchir le corpus.
 
 Avec `thesession` (barres de mesure de l'ABC), c'est la seule source qui donne

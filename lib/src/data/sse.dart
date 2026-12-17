@@ -14,12 +14,15 @@ class SseEvents {
   /// Une source vient de finir : compteur, durée, erreur éventuelle.
   static const source = 'source';
 
+  /// Tonalité de l'enregistrement original d'un (titre, artiste) déjà reçu.
+  static const key = 'key';
+
   /// Fin du flux — le client doit fermer la connexion.
   static const done = 'done';
 
   /// Tous les noms, pour les transports qui doivent s'abonner un par un
   /// (`EventSource.addEventListener`).
-  static const all = [result, source, done];
+  static const all = [result, key, source, done];
 }
 
 /// Canal SSE : ce que sait faire un transport, quelle que soit la plateforme.

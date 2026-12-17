@@ -18,13 +18,15 @@ import (
 // aussi bien depuis Dart natif (on parse les trames à la main). Un seul format
 // pour les deux plateformes.
 //
-// Trois types d'événements :
+// Quatre types d'événements :
 //
-//	event: result   data: {"type":"chordGrid","title":…,"artist":…,"source":…,"content":…}
+//	event: result   data: {"type":"chordGrid","title":…,"artist":…,"source":…,"content":…,"key":"G","keyEstimated":true}
+//	event: key      data: {"title":…,"artist":…,"key":"F#m","mode":"minor","source":"hooktheory","url":…}
 //	event: source   data: {"source":"echords","count":2,"ms":412,"error":null}
 //	event: done     data: {"chordGrids":3,"lyrics":2,"melodies":0}
 //
-// `result` arrive au compte-gouttes ; `source` clôt une source (compteur, durée,
+// `result` arrive au compte-gouttes ; `key` donne la tonalité de
+// l'enregistrement original d'un (titre, artiste) déjà envoyé ; `source` clôt une source (compteur, durée,
 // erreur éventuelle) ; `done` termine le flux. La connexion est ensuite fermée :
 // le client ne doit pas se reconnecter (côté web, EventSource reconnecte
 // automatiquement → il faut appeler close() sur `done`).
@@ -95,14 +97,20 @@ func handleSearchStream(engine *search.Engine) http.HandlerFunc {
 					return
 				}
 
-				kept := agg.Accept(u)
-				for _, ev := range resultEvents(kept) {
+				if !u.KeyLookup {
+					u = agg.Accept(u)
+				}
+				events := resultEvents(u)
+				for _, k := range u.Keys {
+					events = append(events, sseEvent{"key", k})
+				}
+				if !u.KeyLookup {
+					events = append(events, sourceEvent(u))
+				}
+				for _, ev := range events {
 					if !send(ev) {
 						return
 					}
-				}
-				if !send(sourceEvent(kept)) {
-					return
 				}
 			}
 		}
@@ -114,10 +122,17 @@ func handleSearchStream(engine *search.Engine) http.HandlerFunc {
 func resultEvents(kept search.Update) []sseEvent {
 	var out []sseEvent
 	for _, g := range kept.Grids {
-		out = append(out, sseEvent{"result", map[string]any{
+		data := map[string]any{
 			"type": "chordGrid", "title": g.Title, "artist": g.Artist,
 			"source": g.Source, "content": g.Content,
-		}})
+		}
+		if g.Key != "" {
+			data["key"] = g.Key
+		}
+		if g.KeyEstimated {
+			data["keyEstimated"] = true
+		}
+		out = append(out, sseEvent{"result", data})
 	}
 	for _, l := range kept.Lyrics {
 		out = append(out, sseEvent{"result", map[string]any{

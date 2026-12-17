@@ -78,8 +78,9 @@ Détails complets dans [`backend/README.md`](backend/README.md) ; l'essentiel :
   résultats** (`{title,artist,source,content}` au format pivot), un seul
   aller-retour.
 - **Sources** : corpus **iReal Pro embarqué** (go:embed,
-  ~1 700 standards, instantané, vraies mesures), **e-chords**, **Cifra Club**,
-  **Ultimate Guitar**, **Songsterr** (accords structurés), **La Boîte à
+  ~6 100 grilles : jazz, pop, Brésil, latin, blues, country, manouche, chanson…,
+  instantané, vraies mesures), **e-chords**, **Cifra Club**,
+  **Ultimate Guitar**, **GuitareTab**, **Songsterr** (accords structurés), **La Boîte à
   chansons** (répertoire francophone), **The Session** (airs trad, vraies
   mesures lues dans l'ABC) pour les grilles ; **LRCLIB** pour les paroles. Une
   source = un fichier dans `backend/search/sources/`. Non portée : les mélodies
@@ -87,6 +88,16 @@ Détails complets dans [`backend/README.md`](backend/README.md) ; l'essentiel :
 - **Aucun dédoublonnage ni plafond global** : un morceau trouvé par trois
   sources donne trois grilles, que l'app affiche comme trois versions du morceau
   (id `<titre>-<artiste>-<source>`), les paroles étant rattachées à chacune.
+- **Source persistée** : à l'ajout, l'index de la bibliothèque perso garde
+  `sources: {<type>: <source>}` (`Representation.source`) ; la liste et l'écran
+  morceau affichent « via iReal Pro » (`ui/source_label.dart`). Une grille
+  modifiée garde sa source d'origine.
+- **Tonalités** : chaque grille a sa tonalité (`key`, déclarée ou estimée
+  d'après les accords → `keyEstimated`, affichée « ≈G ») ; la tonalité de
+  l'**enregistrement original** vient de **Hooktheory** (KeyFinder, URL
+  déduite artiste/titre), événement SSE `key`. L'écran de recherche affiche
+  « Original : F#m (Hooktheory) — grille 2 demi-tons plus bas »
+  (`domain/musical_key.dart`, comparaison par armure : relatifs = même ton).
 - Les sources de grilles renvoient accords **+ paroles** ; le backend n'extrait
   que l'harmonie (package `chart`) — aucune parole ne sort de ces sources.
 - **Flux côté app** : `RemoteCatalogService.searchStream()` rend des `SearchEvent`
@@ -271,7 +282,14 @@ LRCLIB) — c'est lui la source.
   existantes. Reprises `{ }` non dépliées. Usage : `python3 scripts/import_irealpro.py <fichier> [--dry-run] [--tags a,b]`.
 - `build_ireal_corpus.py` : construit le corpus iReal Pro pré-parsé
   (`backend/search/sources/data/`), **embarqué dans le binaire Go** (go:embed) et
-  servi par la source `irealpro`. Relancer le script suffit à le rafraîchir.
+  servi par la source `irealpro`. Sources : page officielle des « main
+  playlists » + threads playlist du forum + **tout le forum** (chaque thread
+  des sections de partage), dédoublonnés par titre + auteur. Pages du forum en
+  cache dans `~/.cache/rubato/ireal-forum` : une relance ne télécharge que les
+  nouveautés (`--no-forum` pour sauter l'aspiration complète).
+  ⚠️ iReal note le **compositeur**, pas l'interprète (sauf la Pop 400) : si
+  tous les mots ne collent pas, la recherche retombe sur les titres contenus
+  dans la requête (« autumn leaves chet baker » → Autumn Leaves).
 - `send-telegram.sh` : envoie l'APK sur Telegram (`.env` = `TELEGRAM_BOT_TOKEN`,
   `TELEGRAM_CHAT_ID`, git-ignoré).
 - `make_branding.py` : génère icône + splash (`assets/branding/`, monogramme « R »

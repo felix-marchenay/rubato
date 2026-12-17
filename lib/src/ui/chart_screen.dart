@@ -5,6 +5,7 @@ import '../domain/chord_chart.dart';
 import '../domain/song.dart';
 import 'chart_editor_screen.dart';
 import 'practice_view.dart';
+import 'source_label.dart';
 import 'theme.dart';
 import 'widgets/chord_grid_view.dart';
 import 'widgets/lyrics_pane.dart';
@@ -104,6 +105,15 @@ class _ChartScreenState extends State<ChartScreen> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final song = widget.song;
+    final source = switch (_mode) {
+      _ViewMode.grid => _grid,
+      _ViewMode.lyrics => song.primaryLyrics,
+      _ViewMode.melody => _score,
+    }?.source;
+    final subtitle = [
+      ?song.artist,
+      if (source != null) 'via ${sourceLabel(source)}',
+    ].join('  ·  ');
 
     return Scaffold(
       appBar: AppBar(
@@ -121,9 +131,9 @@ class _ChartScreenState extends State<ChartScreen> {
               ),
               overflow: TextOverflow.ellipsis,
             ),
-            if (song.artist != null)
+            if (subtitle.isNotEmpty)
               Text(
-                song.artist!,
+                subtitle,
                 style: TextStyle(fontSize: 12, color: p.inkMuted),
                 overflow: TextOverflow.ellipsis,
               ),

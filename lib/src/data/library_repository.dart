@@ -32,11 +32,12 @@ class LibraryRepository {
   /// depuis [store]). Utilisée par l'écran de recherche pour ouvrir un morceau
   /// tout juste ajouté.
   static Representation storeRepresentation(
-          String songId, RepresentationType type) =>
+          String songId, RepresentationType type, {String? source}) =>
       Representation(
         id: '$songId-${representationTypeToString(type)}',
         type: type,
         assetPath: '$_storePrefix$songId',
+        source: source,
       );
 
   // --- Lecture des morceaux (fusion assets + perso) -----------------------
@@ -84,11 +85,14 @@ class LibraryRepository {
     final id = entry['id'] as String? ?? '';
     final types =
         (entry['types'] as List?)?.whereType<String>().toList() ?? const [];
+    final sources = entry['sources'] is Map ? entry['sources'] as Map : const {};
     final reps = <Representation>[];
     for (final t in types) {
       final type = representationTypeFromString(t);
       if (type == RepresentationType.unknown) continue;
-      reps.add(storeRepresentation(id, type));
+      final source = sources[t];
+      reps.add(storeRepresentation(id, type,
+          source: source is String && source.isNotEmpty ? source : null));
     }
     final artist = entry['artist'] as String?;
     return Song(
@@ -149,7 +153,8 @@ class LibraryRepository {
 
   /// Enregistre le contenu d'une représentation et met à jour l'index.
   /// Retourne `false` si le stockage local est indisponible (le contenu
-  /// n'est alors pas conservé).
+  /// n'est alors pas conservé). Sans [source], celle déjà connue est gardée
+  /// (une grille modifiée reste « venue de » son site d'origine).
   Future<bool> addRepresentation({
     required String songId,
     required String title,
@@ -157,6 +162,7 @@ class LibraryRepository {
     List<String> tags = const [],
     required RepresentationType type,
     required String content,
+    String? source,
   }) async {
     final typeStr = representationTypeToString(type);
     final ok = await store.write(songId, typeStr, content);
@@ -167,6 +173,7 @@ class LibraryRepository {
       artist: artist,
       tags: tags,
       type: typeStr,
+      source: source,
     );
     return true;
   }
@@ -177,6 +184,7 @@ class LibraryRepository {
     String? artist,
     required List<String> tags,
     required String type,
+    String? source,
   }) async {
     final raw = await store.readIndex();
     Map<String, dynamic> doc;
@@ -218,6 +226,12 @@ class LibraryRepository {
       type,
     };
     entry['types'] = types.toList();
+    if (source != null && source.isNotEmpty) {
+      entry['sources'] = {
+        ...?(entry['sources'] as Map?),
+        type: source,
+      };
+    }
 
     doc['songs'] = songs;
     doc['version'] = 1;

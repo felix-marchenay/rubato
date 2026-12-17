@@ -14,6 +14,22 @@ type ChordGridResult struct {
 	Artist  string `json:"artist"`  // interprète / auteur
 	Source  string `json:"source"`  // quelle source a renvoyé ce résultat (echords…)
 	Content string `json:"content"` // la grille elle-même
+	// Key : tonalité de **cette** grille (« F#m »), donnée par la source ou,
+	// à défaut, estimée d'après les accords (KeyEstimated).
+	Key          string `json:"key,omitempty"`
+	KeyEstimated bool   `json:"keyEstimated,omitempty"`
+}
+
+// OriginalKey : la tonalité de l'**enregistrement original** d'un morceau,
+// trouvée par un KeyFinder. Title et Artist sont ceux du résultat qui a
+// déclenché la recherche (c'est par eux que l'app rattache la tonalité).
+type OriginalKey struct {
+	Title  string `json:"title"`
+	Artist string `json:"artist"`
+	Key    string `json:"key"`            // « F#m », « Ab »
+	Mode   string `json:"mode,omitempty"` // mode noté par la source (« dorian »)
+	Source string `json:"source"`
+	URL    string `json:"url,omitempty"`
 }
 
 // LyricsResult : des paroles trouvées chez une source.
@@ -39,4 +55,6 @@ type Results struct {
 	ChordGrids []ChordGridResult `json:"chordGrids"`
 	Lyrics     []LyricsResult    `json:"lyrics"`
 	Melodies   []MelodyResult    `json:"melodies"`
+	// OriginalKeys : tonalités d'origine trouvées pour les grilles.
+	OriginalKeys []OriginalKey `json:"originalKeys"`
 }

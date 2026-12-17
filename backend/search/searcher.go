@@ -16,3 +16,11 @@ type Searcher interface {
 	Name() string
 	Search(q Query) (grids []ChordGridResult, lyrics []LyricsResult, melodies []MelodyResult, err error)
 }
+
+// KeyFinder trouve la tonalité de l'enregistrement original d'un morceau.
+// key == "" : inconnu. Les appels sont faits pendant la recherche, en
+// parallèle des sources, pour les morceaux qu'elles renvoient.
+type KeyFinder interface {
+	Name() string
+	OriginalKey(title, artist string) (key, mode, url string, err error)
+}

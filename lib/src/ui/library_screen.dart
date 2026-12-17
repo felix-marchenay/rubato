@@ -6,6 +6,7 @@ import 'chart_screen.dart';
 import 'guide_screen.dart';
 import 'listen_screen.dart';
 import 'online_search_screen.dart';
+import 'source_label.dart';
 import 'theme.dart';
 import 'widgets/update_banner.dart';
 
@@ -218,6 +219,7 @@ class _SongTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final tags = song.tags.join('  ·  ');
+    final sources = songSources(song);
     return InkWell(
       onTap: onTap,
       child: Container(
@@ -257,6 +259,16 @@ class _SongTile extends StatelessWidget {
                     ].join('   —   '),
                     style: TextStyle(fontSize: 12.5, color: p.inkMuted),
                   ),
+                  if (sources != null) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      'via $sources',
+                      style: TextStyle(
+                          fontSize: 11.5,
+                          color: p.brass,
+                          fontStyle: FontStyle.italic),
+                    ),
+                  ],
                 ],
               ),
             ),

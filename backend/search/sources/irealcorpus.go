@@ -5,14 +5,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"sync"
 
 	"rubato/search"
 )
 
-// Corpus iReal Pro **embarqué dans le binaire** (go:embed) : ~1 700 standards
-// jazz pré-parsés depuis les méga-playlists du forum iReal Pro par
+// Corpus iReal Pro **embarqué dans le binaire** (go:embed) : ~6 100 grilles
+// (jazz, pop, Brésil, latin, blues, country, manouche, chanson…) pré-parsées
+// depuis les playlists officielles et celles du forum iReal Pro par
 // `scripts/build_ireal_corpus.py`.
 //
 // C'est la source de grilles la plus fiable et la seule instantanée :
@@ -21,8 +23,7 @@ import (
 //     là où les sources scrapées retombent sur « une mesure = un accord » ;
 //   - déjà au format pivot → le contenu est renvoyé tel quel, sans conversion.
 //
-// D'où sa position en tête dans main.go : en cas de doublon, c'est elle qui
-// gagne. Pour rafraîchir le corpus : `python3 scripts/build_ireal_corpus.py`.
+// D'où sa position en tête dans main.go. Pour rafraîchir le corpus : `python3 scripts/build_ireal_corpus.py`.
 
 const sourceIRealCorpus = "irealpro"
 
@@ -56,8 +57,10 @@ type irealEntry struct {
 type irealCorpus struct {
 	index  []irealEntry
 	charts map[string]json.RawMessage
-	// normalized[i] = titre + artiste normalisés de index[i] (comparaison).
+	// normalized[i] = titre + auteur normalisés de index[i], titles[i] le
+	// titre seul (comparaison).
 	normalized []string
+	titles     []string
 }
 
 var (
@@ -93,8 +96,10 @@ func loadIRealCorpus() (*irealCorpus, error) {
 		}
 
 		c.normalized = make([]string, len(c.index))
+		c.titles = make([]string, len(c.index))
 		for i, e := range c.index {
 			c.normalized[i] = search.NormalizeKey(e.Title + " " + e.Artist)
+			c.titles[i] = search.NormalizeKey(e.Title)
 		}
 		log.Printf("irealpro: corpus embarqué chargé (%d morceaux, %d grilles)",
 			len(c.index), len(c.charts))
@@ -103,11 +108,14 @@ func loadIRealCorpus() (*irealCorpus, error) {
 	return irealLoaded, irealErr
 }
 
-// Search cherche les entrées dont titre + artiste contiennent **tous les mots**
-// de la requête (dans n'importe quel ordre : « so what miles » trouve « So What »
-// de « Davis Miles »). Les morceaux dont le **titre** porte tous les mots passent
-// devant ceux qui ne correspondent que par l'artiste (« monk » → « Monk's Mood »
-// avant les autres Thelonious Monk).
+// Search cherche d'abord les entrées dont titre + auteur contiennent **tous
+// les mots** de la requête, dans n'importe quel ordre (« so what miles » trouve
+// « So What » de « Davis Miles ») ; le titre qui porte tous les mots passe
+// devant l'auteur (« monk » → « Monk's Mood » avant les autres Monk).
+//
+// Si rien ne sort, la requête nomme sans doute un **interprète** absent du
+// corpus (iReal note le compositeur : « autumn leaves chet baker » n'a pas de
+// Chet Baker). On cherche alors les titres contenus tels quels dans la requête.
 func (IRealCorpusSearcher) Search(q search.Query) (grids []search.ChordGridResult, lyrics []search.LyricsResult, melodies []search.MelodyResult, err error) {
 	corpus, err := loadIRealCorpus()
 	if err != nil {
@@ -118,36 +126,66 @@ func (IRealCorpusSearcher) Search(q search.Query) (grids []search.ChordGridResul
 		return nil, nil, nil, nil
 	}
 
-	var byTitle, byArtist []search.ChordGridResult
-	for i, e := range corpus.index {
+	var byTitle, byArtist []int
+	for i := range corpus.index {
 		if !containsAll(corpus.normalized[i], words) {
 			continue
 		}
+		if containsAll(corpus.titles[i], words) {
+			byTitle = append(byTitle, i)
+		} else {
+			byArtist = append(byArtist, i)
+		}
+	}
+	hits := append(byTitle, byArtist...)
+	if len(hits) == 0 {
+		hits = corpus.titlesWithin(words)
+	}
+
+	for _, i := range hits {
+		if len(grids) == irealMaxSongs {
+			break
+		}
+		e := corpus.index[i]
 		raw, ok := corpus.charts[e.ID]
 		if !ok || len(raw) == 0 {
 			continue // entrée d'index sans grille : ignorée
 		}
-		r := search.ChordGridResult{
+		grids = append(grids, search.ChordGridResult{
 			Title:   e.Title,
 			Artist:  e.Artist,
 			Source:  sourceIRealCorpus,
 			Content: string(raw),
-		}
-		if containsAll(search.NormalizeKey(e.Title), words) {
-			byTitle = append(byTitle, r)
-		} else {
-			byArtist = append(byArtist, r)
-		}
-		if len(byTitle)+len(byArtist) >= irealMaxSongs*2 {
-			break // assez de candidats pour remplir le quota
-		}
-	}
-
-	grids = append(byTitle, byArtist...)
-	if len(grids) > irealMaxSongs {
-		grids = grids[:irealMaxSongs]
+		})
 	}
 	return grids, nil, nil, nil
+}
+
+// titlesWithin : les entrées dont le titre (article initial omis) apparaît
+// d'un bloc dans la requête, les titres les plus longs d'abord. Un titre d'un
+// seul mot n'est retenu qu'en tête de requête : « lost » ne doit pas sortir
+// pour « paradise lost ».
+func (c *irealCorpus) titlesWithin(words []string) []int {
+	query := " " + strings.Join(words, " ") + " "
+	var hits []int
+	for i, t := range c.titles {
+		t = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(
+			strings.TrimPrefix(t, "the "), "a "), "an "))
+		if t == "" {
+			continue
+		}
+		if strings.Contains(t, " ") {
+			if strings.Contains(query, " "+t+" ") {
+				hits = append(hits, i)
+			}
+		} else if words[0] == t {
+			hits = append(hits, i)
+		}
+	}
+	sort.SliceStable(hits, func(a, b int) bool {
+		return len(c.titles[hits[a]]) > len(c.titles[hits[b]])
+	})
+	return hits
 }
 
 // containsAll dit si haystack (déjà normalisé) contient tous les mots donnés.

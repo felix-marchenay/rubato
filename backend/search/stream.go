@@ -16,23 +16,31 @@ import (
 // un seul chemin de code, donc pas de dérive entre les deux endpoints.
 
 // Update : ce qu'une source a produit. Soit des résultats, soit une erreur.
+// Une recherche de tonalités d'origine produit aussi des Update (KeyLookup),
+// qui ne portent que des Keys et ne comptent pas comme une source.
 type Update struct {
-	Source   string // nom de la source
-	Grids    []ChordGridResult
-	Lyrics   []LyricsResult
-	Melodies []MelodyResult
-	Err      error         // non nil = source en échec (les autres continuent)
-	Elapsed  time.Duration // temps de réponse de la source
+	Source    string // nom de la source
+	Grids     []ChordGridResult
+	Lyrics    []LyricsResult
+	Melodies  []MelodyResult
+	Keys      []OriginalKey
+	KeyLookup bool
+	Err       error         // non nil = source en échec (les autres continuent)
+	Elapsed   time.Duration // temps de réponse de la source
 }
 
 // Count : nombre de résultats portés par l'update.
 func (u Update) Count() int { return len(u.Grids) + len(u.Lyrics) + len(u.Melodies) }
 
 // SearchStream interroge toutes les sources en parallèle et renvoie un canal qui
-// délivre un Update par source, dans l'ordre d'arrivée. Le canal est fermé quand
-// toutes les sources ont répondu.
+// délivre un Update par source, dans l'ordre d'arrivée. Au fil des grilles
+// reçues, il cherche aussi leur tonalité d'origine (si un KeyFinder est
+// branché). Le canal est fermé quand tout est fini.
 func (e *Engine) SearchStream(q Query) <-chan Update {
-	out := make(chan Update, len(e.searchers))
+	// Tampon = nombre maximal d'envois : si le client part, personne ne reste
+	// bloqué (pas de fuite de goroutine).
+	out := make(chan Update, len(e.searchers)+maxKeyLookups)
+	raw := make(chan Update, len(e.searchers))
 
 	var wg sync.WaitGroup
 	for _, s := range e.searchers {
@@ -44,7 +52,8 @@ func (e *Engine) SearchStream(q Query) <-chan Update {
 			if err != nil {
 				err = fmt.Errorf("%s : %w", s.Name(), err)
 			}
-			out <- Update{
+			annotateKeys(g)
+			raw <- Update{
 				Source:   s.Name(),
 				Grids:    g,
 				Lyrics:   l,
@@ -56,8 +65,9 @@ func (e *Engine) SearchStream(q Query) <-chan Update {
 	}
 	go func() {
 		wg.Wait()
-		close(out)
+		close(raw)
 	}()
+	go newKeyTracker(e.keyFinder).run(raw, out)
 	return out
 }
 

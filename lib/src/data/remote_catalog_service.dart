@@ -31,17 +31,66 @@ const String _apiBase = String.fromEnvironment(
 class RemoteContent {
   final String source;
   final String content;
-  const RemoteContent({required this.source, required this.content});
 
-  Map<String, dynamic> toJson() => {'source': source, 'content': content};
+  /// Tonalité de cette grille (donnée par la source ou estimée d'après les
+  /// accords : [keyEstimated]).
+  final String? key;
+  final bool keyEstimated;
+
+  const RemoteContent({
+    required this.source,
+    required this.content,
+    this.key,
+    this.keyEstimated = false,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'source': source,
+        'content': content,
+        'key': ?key,
+        if (keyEstimated) 'keyEstimated': true,
+      };
 
   static RemoteContent? fromJson(Object? json) {
     if (json is! Map) return null;
     final content = json['content'];
     if (content is! String || content.isEmpty) return null;
+    final key = json['key'];
     return RemoteContent(
       source: json['source'] as String? ?? '',
       content: content,
+      key: key is String && key.isNotEmpty ? key : null,
+      keyEstimated: json['keyEstimated'] == true,
+    );
+  }
+}
+
+/// Tonalité de l'enregistrement original d'un morceau (Hooktheory…).
+class OriginalKey {
+  final String key;
+  final String? mode;
+  final String source;
+  final String? url;
+
+  const OriginalKey({
+    required this.key,
+    this.mode,
+    required this.source,
+    this.url,
+  });
+
+  Map<String, dynamic> toJson() =>
+      {'key': key, 'mode': ?mode, 'source': source, 'url': ?url};
+
+  static OriginalKey? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final key = json['key'];
+    if (key is! String || key.isEmpty) return null;
+    return OriginalKey(
+      key: key,
+      mode: json['mode'] as String?,
+      source: json['source'] as String? ?? '',
+      url: json['url'] as String?,
     );
   }
 }
@@ -53,13 +102,27 @@ class RemoteSong {
   final String title;
   final String? artist;
   final Map<RepresentationType, RemoteContent> contents;
+  final OriginalKey? originalKey;
 
   const RemoteSong({
     required this.id,
     required this.title,
     this.artist,
     this.contents = const {},
+    this.originalKey,
   });
+
+  RemoteSong copyWith({
+    Map<RepresentationType, RemoteContent>? contents,
+    OriginalKey? originalKey,
+  }) =>
+      RemoteSong(
+        id: id,
+        title: title,
+        artist: artist,
+        contents: contents ?? this.contents,
+        originalKey: originalKey ?? this.originalKey,
+      );
 
   bool has(RepresentationType type) => contents.containsKey(type);
   Iterable<RepresentationType> get available => contents.keys;
@@ -75,6 +138,7 @@ class RemoteSong {
           for (final e in contents.entries)
             representationTypeToString(e.key): e.value.toJson(),
         },
+        if (originalKey != null) 'originalKey': originalKey!.toJson(),
       };
 
   static RemoteSong? fromJson(Object? json) {
@@ -99,6 +163,7 @@ class RemoteSong {
       title: title,
       artist: (artist != null && artist.isNotEmpty) ? artist : null,
       contents: contents,
+      originalKey: OriginalKey.fromJson(json['originalKey']),
     );
   }
 }
@@ -164,6 +229,8 @@ class RemoteCatalogService {
     'score': RepresentationType.score,
   };
 
+  static final _typeNames = {for (final e in _types.entries) e.value: e.key};
+
   /// Listes de la réponse batch `/search`, même correspondance.
   static const _lists = {
     'chordGrids': RepresentationType.chordGrid,
@@ -198,6 +265,8 @@ class RemoteCatalogService {
       switch (frame.event) {
         case SseEvents.result:
           if (agg.addResult(data)) yield SearchSongs(agg.songs);
+        case SseEvents.key:
+          if (agg.addKey(data)) yield SearchSongs(agg.songs);
         case SseEvents.source:
           yield SearchSourceDone(SourceProgress(
             source: data['source'] as String? ?? '?',
@@ -227,13 +296,13 @@ class RemoteCatalogService {
       final items = data[entry.key];
       if (items is! List) continue;
       for (final item in items.whereType<Map>()) {
-        agg.add(
-          type: entry.value,
-          title: item['title'] as String? ?? '',
-          artist: item['artist'] as String? ?? '',
-          source: item['source'] as String? ?? '',
-          content: item['content'] as String? ?? '',
-        );
+        agg.addResult({...item, 'type': _typeNames[entry.value]});
+      }
+    }
+    final keys = data['originalKeys'];
+    if (keys is List) {
+      for (final k in keys.whereType<Map>()) {
+        agg.addKey(k);
       }
     }
     return agg.songs;
@@ -271,55 +340,76 @@ class RemoteCatalogService {
 /// ses versions.
 class _Aggregator {
   final Map<String, List<RemoteSong>> _byKey = {};
+  final Map<String, OriginalKey> _originals = {};
+
+  static String _groupKey(String title, String artist) {
+    const slug = RemoteCatalogService.slug;
+    return '${slug(title.trim())}|${slug(artist.trim())}';
+  }
 
   List<RemoteSong> get songs =>
       List.unmodifiable(_byKey.values.expand((versions) => versions));
 
   /// Ajoute un résultat du flux (`{type,title,artist,source,content}`).
   /// Retourne `false` si le résultat était inexploitable ou déjà connu.
-  bool addResult(Map<String, dynamic> data) {
+  bool addResult(Map data) {
     final type = RemoteCatalogService._types[data['type']];
     if (type == null) return false;
+    final key = data['key'];
     return add(
       type: type,
       title: data['title'] as String? ?? '',
       artist: data['artist'] as String? ?? '',
-      source: data['source'] as String? ?? '',
-      content: data['content'] as String? ?? '',
+      remote: RemoteContent(
+        source: data['source'] as String? ?? '',
+        content: data['content'] as String? ?? '',
+        key: key is String && key.isNotEmpty ? key : null,
+        keyEstimated: data['keyEstimated'] == true,
+      ),
     );
+  }
+
+  /// Rattache une tonalité d'origine (`{title,artist,key,mode,source,url}`)
+  /// aux versions du morceau, et à celles qui arriveront ensuite.
+  bool addKey(Map data) {
+    final original = OriginalKey.fromJson(data);
+    if (original == null) return false;
+    final group = _groupKey(
+        data['title'] as String? ?? '', data['artist'] as String? ?? '');
+    _originals[group] = original;
+    final versions = _byKey[group];
+    if (versions == null) return false;
+    for (var i = 0; i < versions.length; i++) {
+      versions[i] = versions[i].copyWith(originalKey: original);
+    }
+    return true;
   }
 
   bool add({
     required RepresentationType type,
     required String title,
     required String artist,
-    required String source,
-    required String content,
+    required RemoteContent remote,
   }) {
     title = title.trim();
     artist = artist.trim();
-    if (title.isEmpty || content.isEmpty) return false;
+    if (title.isEmpty || remote.content.isEmpty) return false;
 
-    const slug = RemoteCatalogService.slug;
-    final versions =
-        _byKey.putIfAbsent('${slug(title)}|${slug(artist)}', () => []);
-    final remote = RemoteContent(source: source, content: content);
+    final group = _groupKey(title, artist);
+    final versions = _byKey.putIfAbsent(group, () => []);
+    final original = _originals[group];
 
     if (type != RepresentationType.chordGrid) {
       if (versions.isEmpty) {
-        versions.add(_song(versions, title, artist, {type: remote}));
+        versions.add(_song(versions, title, artist, {type: remote}, original));
         return true;
       }
       var changed = false;
       for (var i = 0; i < versions.length; i++) {
         final v = versions[i];
         if (v.has(type)) continue;
-        versions[i] = RemoteSong(
-          id: v.id,
-          title: v.title,
-          artist: v.artist,
-          contents: Map.unmodifiable({...v.contents, type: remote}),
-        );
+        versions[i] =
+            v.copyWith(contents: Map.unmodifiable({...v.contents, type: remote}));
         changed = true;
       }
       return changed;
@@ -328,23 +418,28 @@ class _Aggregator {
     final i = versions.indexWhere((v) => !v.has(type));
     if (i >= 0) {
       final v = versions[i];
-      versions[i] = _song(
-          versions, v.title, v.artist ?? '', {...v.contents, type: remote});
+      versions[i] = _song(versions, v.title, v.artist ?? '',
+          {...v.contents, type: remote}, original);
     } else {
       final shared = {
         for (final e in versions.firstOrNull?.contents.entries ??
             const <MapEntry<RepresentationType, RemoteContent>>[])
           if (e.key != type) e.key: e.value,
       };
-      versions.add(_song(versions, title, artist, {...shared, type: remote}));
+      versions.add(
+          _song(versions, title, artist, {...shared, type: remote}, original));
     }
     return true;
   }
 
   /// L'identifiant sert de clé dans la bibliothèque perso : il porte la source
   /// de la grille pour que deux versions ajoutées ne s'écrasent pas.
-  static RemoteSong _song(List<RemoteSong> versions, String title,
-      String artist, Map<RepresentationType, RemoteContent> contents) {
+  static RemoteSong _song(
+      List<RemoteSong> versions,
+      String title,
+      String artist,
+      Map<RepresentationType, RemoteContent> contents,
+      OriginalKey? original) {
     const slug = RemoteCatalogService.slug;
     final grid = contents[RepresentationType.chordGrid]?.source;
     final rank = grid == null
@@ -362,6 +457,7 @@ class _Aggregator {
       title: title,
       artist: artist.isEmpty ? null : artist,
       contents: Map.unmodifiable(contents),
+      originalKey: original,
     );
   }
 }

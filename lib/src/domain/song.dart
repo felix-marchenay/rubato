@@ -60,11 +60,16 @@ class Representation {
   final String? label;
   final String assetPath;
 
+  /// Site d'où vient le contenu (`irealpro`, `lrclib`…), pour une
+  /// représentation récupérée en ligne ; null pour le catalogue embarqué.
+  final String? source;
+
   const Representation({
     required this.id,
     required this.type,
     this.label,
     required this.assetPath,
+    this.source,
   });
 }
 

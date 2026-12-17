@@ -68,3 +68,31 @@ func TestContainsAll(t *testing.T) {
 		t.Error("containsAll = true, want false")
 	}
 }
+
+// iReal note le compositeur, pas l'interprète : la requête « titre +
+// interprète » retombe sur le titre contenu dans la requête.
+func TestIRealCorpusIgnoresPerformerInQuery(t *testing.T) {
+	cases := map[string]string{
+		"autumn leaves chet baker":         "Autumn Leaves",
+		"fly me to the moon frank sinatra": "Fly Me To The Moon",
+		"girl from ipanema stan getz":      "The Girl From Ipanema",
+	}
+	for q, want := range cases {
+		grids, _, _, err := IRealCorpusSearcher{}.Search(search.Query{Text: q})
+		if err != nil {
+			t.Fatalf("Search(%q) : %v", q, err)
+		}
+		if len(grids) == 0 || grids[0].Title != want {
+			t.Errorf("Search(%q) : premier résultat = %v, want %q", q, grids, want)
+		}
+	}
+}
+
+func TestIRealCorpusSingleWordTitleOnlyAtQueryStart(t *testing.T) {
+	grids, _, _, _ := IRealCorpusSearcher{}.Search(search.Query{Text: "paradise lost zzz"})
+	for _, g := range grids {
+		if g.Title == "Lost" {
+			t.Errorf("« Lost » ne doit pas sortir pour « paradise lost zzz »")
+		}
+	}
+}

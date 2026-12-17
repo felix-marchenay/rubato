@@ -11,11 +11,18 @@ import (
 // search/sources, et il n'y a aucun cycle d'import.
 type Engine struct {
 	searchers []Searcher
+	keyFinder KeyFinder
 }
 
 // NewEngine crée l'orchestrateur à partir des sources fournies.
 func NewEngine(searchers ...Searcher) *Engine {
 	return &Engine{searchers: searchers}
+}
+
+// WithKeyFinder branche la recherche des tonalités d'origine.
+func (e *Engine) WithKeyFinder(k KeyFinder) *Engine {
+	e.keyFinder = k
+	return e
 }
 
 // Sources liste les noms des sources câblées (endpoint /health).
@@ -39,13 +46,18 @@ func (e *Engine) Sources() []string {
 func (e *Engine) Search(q Query) (Results, error) {
 	agg := NewAggregator()
 	out := Results{
-		ChordGrids: []ChordGridResult{},
-		Lyrics:     []LyricsResult{},
-		Melodies:   []MelodyResult{},
+		ChordGrids:   []ChordGridResult{},
+		Lyrics:       []LyricsResult{},
+		Melodies:     []MelodyResult{},
+		OriginalKeys: []OriginalKey{},
 	}
 
 	var errs []error
 	for u := range e.SearchStream(q) {
+		out.OriginalKeys = append(out.OriginalKeys, u.Keys...)
+		if u.KeyLookup {
+			continue
+		}
 		kept := agg.Accept(u)
 		if u.Err != nil {
 			errs = append(errs, u.Err)

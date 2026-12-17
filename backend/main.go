@@ -52,11 +52,12 @@ func main() {
 		sources.EchordsSearcher{},
 		sources.CifraClubSearcher{},
 		sources.UltimateGuitarSearcher{},
+		sources.GuitareTabSearcher{},
 		sources.SongsterrSearcher{},
 		sources.BoiteAChansonsSearcher{},
 		sources.TheSessionSearcher{},
 		sources.LrclibSearcher{},
-	)
+	).WithKeyFinder(sources.HooktheoryKeys{})
 
 	if *q != "" {
 		runSearchCLI(engine, *q, *short)
@@ -107,25 +108,35 @@ func runSearchCLI(engine *search.Engine, q string, short bool) {
 func renderStream(engine *search.Engine, q string) {
 	fmt.Printf("\n« %s »\n\n", q)
 
-	line := func(kind, title, artist, source, content string) {
+	line := func(kind, title, artist, source, key string) {
 		label := title
 		if artist != "" {
 			label += " — " + artist
 		}
-		fmt.Printf("  %-8s %-44s %-14s %6d o\n", kind, truncate(label, 44), source, len(content))
+		fmt.Printf("  %-8s %-44s %-14s %s\n", kind, truncate(label, 44), source, key)
 	}
 
 	agg := search.NewAggregator()
 	for u := range engine.SearchStream(search.Query{Text: q}) {
+		for _, k := range u.Keys {
+			line("original", k.Title, k.Artist, k.Source, k.Key+" ("+k.Mode+")")
+		}
+		if u.KeyLookup {
+			continue
+		}
 		kept := agg.Accept(u)
 		for _, g := range kept.Grids {
-			line("grille", g.Title, g.Artist, g.Source, g.Content)
+			key := g.Key
+			if g.KeyEstimated {
+				key = "≈" + key
+			}
+			line("grille", g.Title, g.Artist, g.Source, key)
 		}
 		for _, l := range kept.Lyrics {
-			line("paroles", l.Title, l.Artist, l.Source, l.Content)
+			line("paroles", l.Title, l.Artist, l.Source, "")
 		}
 		for _, m := range kept.Melodies {
-			line("mélodie", m.Title, m.Artist, m.Source, m.Content)
+			line("mélodie", m.Title, m.Artist, m.Source, "")
 		}
 		status := fmt.Sprintf("%d résultat(s)", kept.Count())
 		if u.Err != nil {
