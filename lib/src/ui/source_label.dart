@@ -12,6 +12,8 @@ const _names = {
   'guitaretab': 'GuitareTab',
   'hooktheory': 'Hooktheory',
   'norbeck': 'Norbeck',
+  'openscore': 'OpenScore',
+  'pdmx': 'MuseScore (PDMX)',
   'import': 'fichier importé',
 };
 

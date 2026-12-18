@@ -37,9 +37,11 @@ backend/
       boiteachansons.go  La Boîte à chansons
       thesession.go  The Session (airs trad : partition ABC + accords lus dedans)
       norbeck.go     collection Norbeck (airs trad, partitions ABC)
+      scorecorpus.go corpus de partitions embarqué (OpenScore Lieder + PDMX)
       match.go       filtre « tous les mots de la requête » (recherches floues)
       lrclib.go      LRCLIB (paroles)
-      data/          le corpus iReal pré-parsé, embarqué dans le binaire
+      data/          corpus iReal pré-parsé et corpus de partitions (ABC),
+                     embarqués dans le binaire
 ```
 
 `newRouter()` est isolé de `main()` pour être testable sans démarrer de serveur.
@@ -60,6 +62,8 @@ Le `Dockerfile` ne sert **qu'au déploiement** : en dev, le service `backend` du
 | `boiteachansons` | grilles  | répertoire **francophone** ; recherche en POST (JSON), accords dans `data-a` |
 | `thesession`     | grilles, partitions | airs trad irlandais, API JSON ouverte ; la partition ABC (en-tête reconstitué) et, si une version est harmonisée, ses accords en **vraies mesures** |
 | `norbeck`        | partitions | collection de Henrik Norbeck (plus de 3 000 airs irlandais, suédois…) : recherche approchée en POST, puis l'ABC brut de chaque air (`getabc.asp`) |
+| `openscore`      | partitions | **embarqué** : ~1 500 lieder du XIXe siècle (Schubert, Schumann, Brahms, Fanny Hensel…), OpenScore Lieder, CC0 |
+| `pdmx`           | partitions | **embarqué** : les partitions marquées domaine public ou CC0 sur MuseScore (PDMX) : classique, pop, musiques de film et de jeu, airs trad… |
 | `lrclib`         | paroles  | API JSON ouverte, paroles → ChordPro, un seul appel            |
 
 Ajouter une source = un fichier dans `search/sources/` qui implémente
@@ -199,8 +203,15 @@ paroles**). Le backend n'en extrait que l'**harmonie** : aucune parole ne sort d
 ces sources-là. Le format pivot le garantit structurellement (une grille n'a pas
 de champ pour des paroles), et les tests le vérifient.
 
-Les **partitions** (mélodies) ne viennent que de The Session et de Norbeck :
-des airs traditionnels, transmis tels quels à la demande de l'utilisateur.
+Les **partitions** viennent de The Session et de Norbeck (airs traditionnels,
+transmis tels quels à la demande de l'utilisateur) et du corpus embarqué :
+OpenScore Lieder (CC0) et PDMX (CC BY 4.0 pour le jeu de données, chaque
+partition marquée domaine public ou CC0 sur musescore.com). **Choix
+assumé** : on fait confiance à cette mention, sans filtrer par compositeur ni
+par genre ; seuls sont écartés les fichiers dont la licence interne contredit
+la mention affichée (`license_conflict`). PDMX : Long et al., « PDMX: A Large-Scale
+Public Domain MusicXML Dataset for Symbolic Music Processing », ICASSP 2025,
+zenodo.org/records/15571083.
 
 Les **paroles** ne viennent que de LRCLIB, en relais direct de ce que
 l'utilisateur demande — comme le fait déjà le bouton « récupérer les paroles » de
@@ -407,6 +418,26 @@ de **vraies mesures** (plusieurs accords dans une mesure) : les autres sources
 scrapées retombent sur la convention « une mesure = un accord », faute de barres
 de mesure dans leurs feuilles.
 
+## Le corpus de partitions embarqué
+
+`search/sources/data/scores.bin` (les partitions bout à bout, par blocs de
+~64 Ko compressés en DEFLATE brut) et `scores-index.json` (titre,
+compositeur, source, bloc, position) sont compilés dans le binaire. Seul
+l'index est décodé ; une recherche ne décompresse que les blocs des
+partitions qu'elle renvoie. Produits par
+`python3 scripts/build_score_corpus.py` :
+
+1. **PDMX** (2,1 Go téléchargés une fois dans `~/.cache/rubato/pdmx`) :
+   partitions domaine public ou CC0, sans conflit de licence, dédoublonnées,
+   ≤ 2 500 notes et ≤ 3 instruments (lisibles sur téléphone), deux versions
+   au plus d'une même œuvre, les plus appréciées sur MuseScore d'abord ;
+2. **OpenScore Lieder** (fichiers `.mxl` du dépôt GitHub, en cache) ;
+3. conversion MusicXML → ABC par le convertisseur **de l'appli**
+   (`tool/musicxml_batch.dart`, conteneur Flutter) ;
+4. **rendu de chaque partition par abcjs** dans Chromium headless (image
+   `selenium/node-chromium`, WebDriver) : toute partition qui donne un
+   avertissement est écartée (~2 %).
+
 ## Sources non portées (dette assumée)
 
 Du backend JS, il reste une chose non portée :
@@ -423,5 +454,10 @@ Recherchées pour la vue Partition, non retenues :
 - **Traditional Tune Archive**, **Folk Tune Finder**, **CPDL** : derrière un
   défi Cloudflare (403), et tunearch interdit tout dans son robots.txt.
 - **Mutopia**, **IMSLP** : du classique libre de droits, mais en PDF, MIDI ou
-  LilyPond, pas en ABC ; il faudrait un type « PDF » ou un convertisseur.
+  LilyPond, pas en ABC ni MusicXML ; le corpus PDMX couvre le même répertoire.
+- **Base Essen** (chansons populaires allemandes et chinoises) : statut
+  juridique incertain, usage non commercial seulement.
+- **Tune finder de John Chambers** : son robots.txt interdit le CGI de recherche.
+- **musescore.com** directement : connexion exigée, conditions d'utilisation
+  hostiles au téléchargement automatisé (PDMX en est un instantané libre).
 - Mélodies de jazz ou de pop : sous droits, aucune source libre.

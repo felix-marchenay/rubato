@@ -185,7 +185,8 @@ List<Frac> musicXmlPieces(Frac w) {
   var left = w;
   while (left.isPositive) {
     var p = Frac(4);
-    while (p.compareTo(left) > 0 && p.compareTo(Frac(1, 256)) > 0) {
+    // En dessous de la quadruple croche, abcjs n'écrit plus : le reste tombe.
+    while (p.compareTo(left) > 0 && p.compareTo(Frac(1, 64)) > 0) {
       p = p * Frac(1, 2);
     }
     if (p.compareTo(left) > 0) break;
@@ -199,6 +200,37 @@ List<Frac> musicXmlPieces(Frac w) {
     left = left - p;
   }
   return out;
+}
+
+/// Rapport du n-olet d'une note, réduit (16:8 → 2:1) ; (1, 1) hors n-olet
+/// et au-delà de 9, qu'abcjs n'écrit pas : la note garde alors sa durée réelle.
+(int, int) _ratio(XmlElement e) {
+  final tm = e.getElement('time-modification');
+  final a = int.tryParse(tm?.getElement('actual-notes')?.innerText.trim() ?? '') ?? 1;
+  final n = int.tryParse(tm?.getElement('normal-notes')?.innerText.trim() ?? '') ?? 1;
+  if (a < 1 || n < 1) return (1, 1);
+  final g = a.gcd(n);
+  return a ~/ g > 9 ? (1, 1) : (a ~/ g, n ~/ g);
+}
+
+bool _tuplet(XmlElement e, String type) =>
+    e.findAllElements('tuplet').any((t) => t.getAttribute('type') == type);
+
+/// Nombre de notes du n-olet qui commence à [notes][i] présentes dans cette
+/// voix : un n-olet à cheval sur deux portées n'en laisse qu'une partie.
+int _tupletLength(List<_Note> notes, int i, int actual) {
+  var count = 0;
+  var end = notes[i].start;
+  for (var j = i; j < notes.length; j++) {
+    final e = notes[j].el;
+    if (e.getElement('chord') != null || e.getElement('grace') != null) continue;
+    if (_ratio(e).$1 != actual || notes[j].start != end) break;
+    if (j > i && _tuplet(e, 'start')) break;
+    count++;
+    end = notes[j].start + notes[j].duration;
+    if (_tuplet(e, 'stop')) break;
+  }
+  return count;
 }
 
 /// Une voix ABC : une portée d'une partie, une voix MusicXML.
@@ -237,7 +269,7 @@ class _Converter {
     final names = <String, String>{
       for (final sp in score.findAllElements('score-part'))
         sp.getAttribute('id') ?? '':
-            sp.getElement('part-name')?.innerText.trim() ?? '',
+            (sp.getElement('part-name')?.innerText ?? '').split(RegExp(r'\s+')).join(' ').trim(),
     };
 
     final title = score.getElement('work')?.getElement('work-title')?.innerText.trim() ??
@@ -258,6 +290,9 @@ class _Converter {
     final globalPrefix = <int, String>{};
 
     for (var p = 0; p < parts.length; p++) {
+      // Tablature (copie d'une autre portée) et percussions : rien à lire.
+      final signs = parts[p].findAllElements('sign').map((e) => e.innerText.trim()).toSet();
+      if (signs.isNotEmpty && signs.difference({'TAB', 'percussion'}).isEmpty) continue;
       final r = _PartReader(parts[p], p, _unit);
       r.read();
       meter ??= r.firstMeter;
@@ -318,7 +353,12 @@ class _Converter {
     for (var start = 0; start < barCount; start += perLine) {
       final end = (start + perLine).clamp(0, barCount);
       for (final v in voices) {
-        final line = StringBuffer(single ? '' : '[V:${v.id}] ');
+        // abcjs plante sur « [V:x] [M:…] » : la voix passe alors sur sa ligne.
+        final line = StringBuffer(single
+            ? ''
+            : globalPrefix[start] != null
+                ? 'V:${v.id}\n'
+                : '[V:${v.id}] ');
         for (var b = start; b < end; b++) {
           final prefix = globalPrefix[b];
           if (prefix != null) line.write(prefix);
@@ -377,8 +417,6 @@ class _PartReader {
 
   Frac _whole(int duration, {int actual = 1, int normal = 1}) =>
       Frac(duration * actual, _divisions * 4 * normal);
-
-  String _length(int duration) => (_whole(duration) / unit).abcLength;
 
   void read() {
     final measures = part.findElements('measure').toList();
@@ -498,7 +536,7 @@ class _PartReader {
       }
     }
     if (prefix.isNotEmpty) prefixes[m] = prefix.toString();
-    _emptyBars.add('x${_length(maxPos)}$right ');
+    _emptyBars.add('${musicXmlPieces(_whole(maxPos)).map((p) => 'x${(p / unit).abcLength}').join(' ')}$right ');
 
     for (final entry in notes.entries) {
       _voice(entry.key.$1, entry.key.$2);
@@ -541,6 +579,8 @@ class _PartReader {
     var grace = <String>[];
     var pendingHarmony = List.of(harmonies);
     var held = false;
+    var tupletLeft = 0;
+    var plainLeft = 0;
 
     void chordSymbols(int at) {
       final due = pendingHarmony.where((h) => h.$1 <= at).toList();
@@ -585,15 +625,28 @@ class _PartReader {
       if (n.start > cursor) rest(n.start - cursor);
       chordSymbols(n.start);
 
-      final tm = el.getElement('time-modification');
-      final actual = int.tryParse(tm?.getElement('actual-notes')?.innerText.trim() ?? '') ?? 1;
-      final normal = int.tryParse(tm?.getElement('normal-notes')?.innerText.trim() ?? '') ?? 1;
+      var (actual, normal) = _ratio(el);
       final tuplet = el.findAllElements('tuplet').where((t) => t.getAttribute('type') == 'start');
       if (grace.isNotEmpty) {
         out.write('{${grace.join()}}');
         grace = [];
       }
-      if (tuplet.isNotEmpty && actual > 1) out.write('($actual');
+      if (actual > 1 && (tupletLeft == 0 && plainLeft == 0 || tuplet.isNotEmpty)) {
+        final count = _tupletLength(notes, i, actual);
+        // Plus de 9 notes : abcjs ne sait pas, elles gardent leur durée réelle.
+        if (count > 9) {
+          plainLeft = count;
+        } else {
+          tupletLeft = count;
+          out.write(count == 3 && actual == 3 && normal == 2 ? '(3' : '($actual:$normal:$count');
+        }
+      }
+      if (plainLeft > 0) {
+        plainLeft--;
+        (actual, normal) = (1, 1);
+      } else if (tupletLeft > 0) {
+        tupletLeft--;
+      }
       final lens = [
         for (final piece in musicXmlPieces(_whole(n.duration, actual: actual, normal: normal)))
           (piece / unit).abcLength,
@@ -607,7 +660,8 @@ class _PartReader {
       bool tied(XmlElement e) =>
           e.findElements('tie').any((t) => t.getAttribute('type') == 'start');
       if (el.getElement('rest') != null) {
-        final hidden = el.getAttribute('print-object') == 'no';
+        // abcjs plante sur un silence invisible dans un n-olet.
+        final hidden = el.getAttribute('print-object') == 'no' && actual == 1;
         for (final len in lens) {
           out.write('${hidden ? 'x' : 'z'}$len ');
         }

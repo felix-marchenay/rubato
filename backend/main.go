@@ -57,6 +57,8 @@ func main() {
 		sources.BoiteAChansonsSearcher{},
 		sources.TheSessionSearcher{},
 		sources.NorbeckSearcher{},
+		sources.ScoreCorpusSearcher{Source: "openscore"},
+		sources.ScoreCorpusSearcher{Source: "pdmx"},
 		sources.LrclibSearcher{},
 	).WithKeyFinder(sources.HooktheoryKeys{})
 
@@ -66,6 +68,7 @@ func main() {
 	}
 
 	sources.PreloadIRealCorpus()
+	sources.PreloadScoreCorpus()
 	addr := listenAddr()
 	srv := &http.Server{
 		Addr:              addr,

@@ -85,7 +85,11 @@ Détails complets dans [`backend/README.md`](backend/README.md) ; l'essentiel :
   chansons** (répertoire francophone), **The Session** (airs trad, vraies
   mesures lues dans l'ABC) pour les grilles ; **LRCLIB** pour les paroles ;
   **The Session** et la **collection Norbeck** pour les partitions (ABC, airs
-  traditionnels). Une source = un fichier dans `backend/search/sources/`.
+  traditionnels), plus un **corpus de partitions embarqué** (~53 700, ABC) :
+  **OpenScore Lieder** (CC0) et **PDMX** (partitions marquées domaine public
+  ou CC0 sur MuseScore : **on fait confiance à cette mention**, décision de
+  l'utilisateur, pas de filtre par compositeur ni par genre), sources
+  `openscore` / `pdmx`, compressé par blocs dans le binaire. Une source = un fichier dans `backend/search/sources/`.
   Sources de partitions écartées (robots.txt, Cloudflare, PDF) : voir
   `backend/README.md`.
 - **Aucun dédoublonnage ni plafond global** : un morceau trouvé par trois
@@ -350,6 +354,12 @@ LRCLIB) — c'est lui la source.
   ⚠️ iReal note le **compositeur**, pas l'interprète (sauf la Pop 400) : si
   tous les mots ne collent pas, la recherche retombe sur les titres contenus
   dans la requête (« autumn leaves chet baker » → Autumn Leaves).
+- `build_score_corpus.py` : construit le corpus de partitions embarqué
+  (`backend/search/sources/data/scores.bin` + `scores-index.json`) depuis PDMX
+  (2,1 Go en cache dans `~/.cache/rubato/pdmx`) et OpenScore Lieder ; convertit
+  avec le convertisseur de l'appli (`tool/musicxml_batch.dart`) et ne garde que
+  ce qu'abcjs rend sans avertissement (Chromium headless en Docker). Détails :
+  `backend/README.md`.
 - `send-telegram.sh` : envoie l'APK sur Telegram (`.env` = `TELEGRAM_BOT_TOKEN`,
   `TELEGRAM_CHAT_ID`, git-ignoré).
 - `make_branding.py` : génère icône + splash (`assets/branding/`, monogramme « R »

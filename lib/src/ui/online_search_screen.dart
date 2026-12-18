@@ -454,7 +454,8 @@ class _Welcome extends StatelessWidget {
           Text(
             'Cherche un morceau : grilles d\'accords (iReal Pro, e-chords, '
             'Ultimate Guitar, GuitareTab…), paroles (LRCLIB) et partitions '
-            '(The Session, Norbeck : airs traditionnels).',
+            '(partitions libres de MuseScore, lieder OpenScore, airs '
+            'traditionnels de The Session et Norbeck).',
             textAlign: TextAlign.center,
             style: TextStyle(color: p.inkMuted, height: 1.4),
           ),
