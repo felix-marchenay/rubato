@@ -32,7 +32,7 @@ class CatalogRepository {
     return _chordPro.decode(raw);
   }
 
-  /// Source de la partition mélodie : le texte en notation ABC (rendu par abcjs).
+  /// Source de la partition : le texte en notation ABC (rendu par abcjs).
   Future<String> loadScoreSource(Representation rep) =>
       rootBundle.loadString(rep.assetPath);
 

@@ -130,7 +130,7 @@ class LibraryRepository {
   Future<String> loadScoreSource(Representation rep) async {
     if (_isStore(rep)) {
       final raw = await store.read(_sid(rep), 'score');
-      if (raw == null) throw Exception('Mélodie absente du stockage local');
+      if (raw == null) throw Exception('Partition absente du stockage local');
       return raw;
     }
     return catalog.loadScoreSource(rep);
@@ -147,6 +147,18 @@ class LibraryRepository {
         tags: song.tags,
         type: RepresentationType.chordGrid,
         content: _chartCodec.encode(chart),
+      );
+
+  /// Enregistre une partition (ABC) modifiée ou créée, comme [saveChart].
+  Future<bool> saveScore(Song song, String abc, {String? source}) =>
+      addRepresentation(
+        songId: song.id,
+        title: song.title,
+        artist: song.artist,
+        tags: song.tags,
+        type: RepresentationType.score,
+        content: abc,
+        source: source,
       );
 
   // --- Ajout depuis la recherche en ligne ---------------------------------

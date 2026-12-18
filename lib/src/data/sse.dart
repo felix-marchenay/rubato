@@ -8,7 +8,7 @@
 
 /// Noms des événements émis par le backend (cf. backend/stream_handler.go).
 class SseEvents {
-  /// Un résultat de plus (grille, paroles ou mélodie).
+  /// Un résultat de plus (grille, paroles ou partition).
   static const result = 'result';
 
   /// Une source vient de finir : compteur, durée, erreur éventuelle.

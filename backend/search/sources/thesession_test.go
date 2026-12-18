@@ -81,3 +81,37 @@ func TestABCChartWithoutChords(t *testing.T) {
 		t.Errorf("sections = %+v, want la seule partie harmonisée", c.Sections)
 	}
 }
+
+func TestTheSessionABC(t *testing.T) {
+	tune := theSessionTune{ID: 2, Name: "The Bucks Of Oranmore", Type: "reel"}
+	got := theSessionABC(tune, theSessionSetting{
+		Key: "Edorian",
+		ABC: "!trill!A2FA A2dB|egfd edBd|! A2FA BEE2||!",
+	})
+	want := "X:1\nT:The Bucks Of Oranmore\nR:reel\nM:4/4\nL:1/8\nK:Edor\n" +
+		"!trill!A2FA A2dB|egfd edBd|\nA2FA BEE2||\n\n"
+	if got != want {
+		t.Errorf("theSessionABC =\n%q\nwant\n%q", got, want)
+	}
+	for in, want := range map[string]string{
+		"Gmajor": "G", "Aminor": "Am", "Dmixolydian": "Dmix", "F#dorian": "F#dor", "": "C",
+	} {
+		if got := theSessionABCKey(in); got != want {
+			t.Errorf("theSessionABCKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestTheSessionChartPrefersHarmonisedSetting(t *testing.T) {
+	tune := theSessionTune{ID: 1, Name: "Air", Type: "reel"}
+	plain := theSessionSetting{Key: "Gmajor", ABC: "GABc dedB|"}
+	chords := theSessionSetting{Key: "Gmajor", ABC: `"G"GABc "D"dedB|`}
+	grid, chosen := theSessionChart(tune, []theSessionSetting{plain, chords})
+	if grid == "" || chosen.ABC != chords.ABC {
+		t.Errorf("grille %q, version %q : want la version harmonisée", grid, chosen.ABC)
+	}
+	grid, chosen = theSessionChart(tune, []theSessionSetting{plain})
+	if grid != "" || chosen.ABC != plain.ABC {
+		t.Errorf("sans accords : grille %q, version %q", grid, chosen.ABC)
+	}
+}

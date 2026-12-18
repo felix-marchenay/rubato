@@ -20,7 +20,8 @@ import (
 //  1. recherche → `/tunes/search?q=…&format=json`
 //  2. contenu   → `/tunes/<id>?format=json` (toutes les versions de l'air)
 //
-// Seule l'harmonie est extraite, pas la mélodie.
+// Chaque air donne sa partition (ABC complet, en-tête reconstitué) et, si une
+// version est harmonisée, sa grille.
 
 const sourceTheSession = "thesession"
 
@@ -57,19 +58,28 @@ func (t TheSessionSearcher) Search(q search.Query) (grids []search.ChordGridResu
 	}
 
 	for _, tune := range tunes {
-		content, cerr := t.fetchChart(tune)
-		if cerr != nil {
-			log.Printf("thesession: %q ignoré : %v", tune.Name, cerr)
+		settings, ferr := t.fetchSettings(tune)
+		if ferr != nil {
+			log.Printf("thesession: %q ignoré : %v", tune.Name, ferr)
 			continue
 		}
-		grids = append(grids, search.ChordGridResult{
+		grid, chosen := theSessionChart(tune, settings)
+		if grid != "" {
+			grids = append(grids, search.ChordGridResult{
+				Title:   decodeEntities(tune.Name),
+				Artist:  tune.Type,
+				Source:  sourceTheSession,
+				Content: grid,
+			})
+		}
+		melodies = append(melodies, search.MelodyResult{
 			Title:   decodeEntities(tune.Name),
 			Artist:  tune.Type,
 			Source:  sourceTheSession,
-			Content: content,
+			Content: theSessionABC(tune, chosen),
 		})
 	}
-	return grids, nil, nil, nil
+	return grids, nil, melodies, nil
 }
 
 type theSessionTune struct {
@@ -104,24 +114,81 @@ type theSessionSetting struct {
 	ABC string `json:"abc"`
 }
 
-func (TheSessionSearcher) fetchChart(t theSessionTune) (string, error) {
+func (TheSessionSearcher) fetchSettings(t theSessionTune) ([]theSessionSetting, error) {
 	body, err := curlGet(fmt.Sprintf(theSessionTuneURL, t.ID), "Accept: application/json")
 	if err != nil {
-		return "", fmt.Errorf("air %d : %w", t.ID, err)
+		return nil, fmt.Errorf("air %d : %w", t.ID, err)
 	}
 	var tune struct {
 		Settings []theSessionSetting `json:"settings"`
 	}
 	if err := json.Unmarshal(body, &tune); err != nil {
-		return "", fmt.Errorf("thesession: JSON air invalide : %w", err)
+		return nil, fmt.Errorf("thesession: JSON air invalide : %w", err)
 	}
-	// Beaucoup de versions n'ont pas d'accords : on prend la première qui en a.
-	for _, s := range tune.Settings {
+	if len(tune.Settings) == 0 {
+		return nil, fmt.Errorf("air %d sans version", t.ID)
+	}
+	return tune.Settings, nil
+}
+
+// theSessionChart rend la grille de la première version harmonisée (beaucoup
+// n'ont pas d'accords) et la version retenue pour la partition : celle-là,
+// ou à défaut la première.
+func theSessionChart(t theSessionTune, settings []theSessionSetting) (string, theSessionSetting) {
+	for _, s := range settings {
 		if c, ok := abcChart(s.ABC, theSessionKey(s.Key), theSessionMeters[t.Type]); ok {
-			return c.JSON()
+			if content, err := c.JSON(); err == nil {
+				return content, s
+			}
 		}
 	}
-	return "", fmt.Errorf("aucune version avec accords")
+	return "", settings[0]
+}
+
+// theSessionLineBreakRe : The Session note ses sauts de ligne « ! » ; une
+// décoration (« !trill! ») reste telle quelle.
+var theSessionLineBreakRe = regexp.MustCompile(`![^!\s|]+!|!`)
+
+// theSessionABC reconstitue une partition ABC complète : l'API ne donne que
+// le corps de chaque version.
+func theSessionABC(t theSessionTune, s theSessionSetting) string {
+	meter := theSessionMeters[t.Type]
+	if meter == "" {
+		meter = "4/4"
+	}
+	body := strings.ReplaceAll(s.ABC, "\r\n", "\n")
+	body = theSessionLineBreakRe.ReplaceAllStringFunc(body, func(m string) string {
+		if m == "!" {
+			return "\n"
+		}
+		return m
+	})
+	lines := strings.Split(body, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimSpace(l)
+	}
+	return fmt.Sprintf("X:1\nT:%s\nR:%s\nM:%s\nL:1/8\nK:%s\n%s\n",
+		decodeEntities(t.Name), t.Type, meter, theSessionABCKey(s.Key),
+		strings.Join(lines, "\n"))
+}
+
+// theSessionABCKey : « Edorian » → « Edor », « Aminor » → « Am »,
+// « Gmajor » → « G » (graphie du champ K: de l'ABC).
+func theSessionABCKey(k string) string {
+	m := theSessionKeyRe.FindStringSubmatch(strings.TrimSpace(k))
+	if m == nil {
+		return "C"
+	}
+	mode := strings.ToLower(m[2])
+	switch {
+	case mode == "" || mode == "major" || mode == "ionian":
+		return m[1]
+	case mode == "minor" || mode == "aeolian":
+		return m[1] + "m"
+	case len(mode) > 3:
+		return m[1] + mode[:3]
+	}
+	return m[1] + mode
 }
 
 var theSessionMeters = map[string]string{

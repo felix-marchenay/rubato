@@ -178,6 +178,28 @@ void main() {
           songs.map((s) => s.sourceOf(RepresentationType.lyrics)).toSet(),
           {'lrclib'});
     });
+
+    test('chaque partition est une version, rangée avec une grille du même air',
+        () async {
+      final channel = FakeChannel([
+        result('score', 'Drowsy Maggie', 'reel', 'thesession'),
+        result('chordGrid', 'Drowsy Maggie', 'reel', 'thesession'),
+        result('score', 'Drowsy Maggie', 'reel', 'norbeck'),
+        const SseFrame(SseEvents.done, '{}'),
+      ]);
+
+      final songs = (await RemoteCatalogService(transport: channel)
+              .searchStream('drowsy maggie')
+              .toList())
+          .whereType<SearchSongs>()
+          .last
+          .songs;
+      expect(songs.map((s) => s.id),
+          ['drowsy-maggie-reel-thesession', 'drowsy-maggie-reel-norbeck']);
+      expect(songs.first.sourceOf(RepresentationType.score), 'thesession');
+      expect(songs.first.sourceOf(RepresentationType.chordGrid), 'thesession');
+      expect(songs.last.has(RepresentationType.chordGrid), isFalse);
+    });
   });
 
   test('sans transport SSE, la recherche ne casse pas (repli batch)', () async {

@@ -56,6 +56,7 @@ func main() {
 		sources.SongsterrSearcher{},
 		sources.BoiteAChansonsSearcher{},
 		sources.TheSessionSearcher{},
+		sources.NorbeckSearcher{},
 		sources.LrclibSearcher{},
 	).WithKeyFinder(sources.HooktheoryKeys{})
 

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../data/library_repository.dart';
 import '../data/remote_catalog_service.dart';
 import '../data/search_cache.dart';
+import '../domain/abc.dart';
 import '../domain/musical_key.dart';
 import '../domain/song.dart';
 import 'chart_screen.dart';
@@ -47,6 +48,9 @@ class _OnlineSearchScreenState extends State<OnlineSearchScreen> {
   List<String> _recent = const [];
   final Set<String> _adding = {};
 
+  /// Filtre par type de représentation ; null : tout.
+  RepresentationType? _filter;
+
   @override
   void initState() {
     super.initState();
@@ -86,6 +90,7 @@ class _OnlineSearchScreenState extends State<OnlineSearchScreen> {
         setState(() {
           _query = q;
           _results = cached;
+          _filter = null;
           _progress.clear();
           _fromCache = true;
           _streaming = false;
@@ -100,6 +105,7 @@ class _OnlineSearchScreenState extends State<OnlineSearchScreen> {
     setState(() {
       _query = q;
       _results = const [];
+      _filter = null;
       _progress.clear();
       _fromCache = false;
       _streaming = true;
@@ -264,13 +270,87 @@ class _OnlineSearchScreenState extends State<OnlineSearchScreen> {
           ? const Center(child: CircularProgressIndicator())
           : const _Message(icon: Icons.search_off, text: 'Aucun résultat.');
     }
-    return ListView.builder(
-      padding: const EdgeInsets.only(bottom: 24),
-      itemCount: _results.length,
-      itemBuilder: (context, i) => _ResultTile(
-        song: _results[i],
-        adding: _adding.contains(_results[i].id),
-        onAdd: () => _add(_results[i]),
+    final shown = _filter == null
+        ? _results
+        : _results.where((s) => s.has(_filter!)).toList();
+    return Column(
+      children: [
+        _TypeFilter(
+          results: _results,
+          value: _filter,
+          onChanged: (t) => setState(() => _filter = t),
+        ),
+        Expanded(
+          child: shown.isEmpty
+              ? _Message(
+                  icon: Icons.filter_alt_off_outlined,
+                  text: _streaming
+                      ? 'Rien de ce type pour l\'instant…'
+                      : 'Rien de ce type.')
+              : ListView.builder(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  itemCount: shown.length,
+                  itemBuilder: (context, i) => _ResultTile(
+                    song: shown[i],
+                    adding: _adding.contains(shown[i].id),
+                    onAdd: () => _add(shown[i]),
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Filtre des résultats par type, avec le nombre de résultats de chacun.
+class _TypeFilter extends StatelessWidget {
+  final List<RemoteSong> results;
+  final RepresentationType? value;
+  final ValueChanged<RepresentationType?> onChanged;
+
+  const _TypeFilter({
+    required this.results,
+    required this.value,
+    required this.onChanged,
+  });
+
+  static const _types = {
+    RepresentationType.chordGrid: 'Grilles',
+    RepresentationType.lyrics: 'Paroles',
+    RepresentationType.score: 'Partitions',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    Widget chip(String label, int count, RepresentationType? type) => Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ChoiceChip(
+            label: Text('$label  $count'),
+            selected: value == type,
+            showCheckmark: false,
+            selectedColor: p.brass,
+            labelStyle: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: value == type
+                  ? p.onBrass
+                  : count == 0
+                      ? p.inkMuted
+                      : p.ink,
+            ),
+            onSelected: (_) => onChanged(type),
+          ),
+        );
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
+      child: Row(
+        children: [
+          chip('Tout', results.length, null),
+          for (final e in _types.entries)
+            chip(e.value, results.where((s) => s.has(e.key)).length, e.key),
+        ],
       ),
     );
   }
@@ -372,8 +452,9 @@ class _Welcome extends StatelessWidget {
           Icon(Icons.travel_explore, size: 40, color: p.line),
           const SizedBox(height: 16),
           Text(
-            'Cherche un morceau : grilles d\'accords (corpus iReal, e-chords, '
-            'Cifra Club, Ultimate Guitar) et paroles (LRCLIB).',
+            'Cherche un morceau : grilles d\'accords (iReal Pro, e-chords, '
+            'Ultimate Guitar, GuitareTab…), paroles (LRCLIB) et partitions '
+            '(The Session, Norbeck : airs traditionnels).',
             textAlign: TextAlign.center,
             style: TextStyle(color: p.inkMuted, height: 1.4),
           ),
@@ -419,7 +500,7 @@ class _ResultTile extends StatelessWidget {
   static const _labels = {
     RepresentationType.chordGrid: 'Grille',
     RepresentationType.lyrics: 'Paroles',
-    RepresentationType.score: 'Mélodie',
+    RepresentationType.score: 'Partition',
   };
   static const _order = [
     RepresentationType.chordGrid,
@@ -428,10 +509,11 @@ class _ResultTile extends StatelessWidget {
   ];
 
   /// « Grille · Guitaretab · ≈Em » : la tonalité de la grille, « ≈ » si elle
-  /// est estimée d'après les accords.
+  /// est estimée d'après les accords ; celle d'une partition est son `K:`.
   String _pillLabel(RepresentationType t) {
     final content = song.contents[t]!;
-    final key = content.key;
+    final key = content.key ??
+        (t == RepresentationType.score ? abcKeyLabel(content.content) : null);
     return [
       _labels[t]!,
       sourceLabel(content.source),

@@ -45,15 +45,17 @@ dependencies:
   # Chemin du stockage local (paroles récupérées conservées en .pro).
   path_provider: ^2.1.4
 
-  # Rendu de la partition mélodie : notation ABC rendue par abcjs dans une
-  # WebView (abcjs est embarqué dans assets/abcjs, aucun accès réseau requis).
+  # Partitions : notation ABC rendue par abcjs (embarqué dans assets/abcjs,
+  # hors-ligne) dans une WebView ; sur le web, une iframe suffit.
   webview_flutter: ^4.7.0
-  webview_flutter_web: ^0.2.3
   record: ^7.2.0
   fftea: ^1.5.0+1
   wakelock_plus: ^1.8.2
   ota_update: ^7.1.0
   package_info_plus: ^10.2.2
+  xml: ^7.0.1
+  archive: ^4.7.1
+  file_picker: ^13.6.3
 
 dev_dependencies:
   flutter_test:

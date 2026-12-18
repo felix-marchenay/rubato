@@ -11,6 +11,8 @@ const _names = {
   'lrclib': 'LRCLIB',
   'guitaretab': 'GuitareTab',
   'hooktheory': 'Hooktheory',
+  'norbeck': 'Norbeck',
+  'import': 'fichier importé',
 };
 
 /// Nom lisible d'une source du backend (`irealpro` → « iReal Pro »).

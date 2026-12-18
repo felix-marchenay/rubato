@@ -1,7 +1,7 @@
 # Rubato — guide projet
 
 Appli **Flutter** de visualisation de partitions : un **morceau → N représentations**
-(grille d'accords, paroles, mélodie…). Nom produit **Rubato** ; nom de package Dart
+(grille d'accords, paroles, partition…). Nom produit **Rubato** ; nom de package Dart
 interne = `mscore` (ne pas renommer, casserait les imports `package:mscore/…` des tests).
 
 ## Environnement (tout via Docker)
@@ -53,11 +53,12 @@ Tout est centralisé dans `lib/src/ui/theme.dart` (`RubatoPalette`, `RubatoType`
 - `lib/src/audio/` : reconnaissance d'accords au micro, **Dart pur** (testable
   sans micro) sauf `mic_input.dart` (paquet `record`). Cf. section dédiée.
 - `lib/src/ui/` : `library_screen.dart`, `chart_screen.dart` (sélecteur 3 vues
-  **Grille · Paroles · Mélodie**), `online_search_screen.dart` (recherche en ligne),
+  **Grille · Paroles · Partition**), `online_search_screen.dart` (recherche en ligne),
   `listen_screen.dart` (écoute au micro), `practice_view.dart` (entraînement
-  sur la grille), `chart_editor_screen.dart` (édition de grille), `widgets/` (`chord_grid_view`, `lyric_sheet_view`,
-  `lyrics_pane`, `score_view`, `meta_chip`, `pill_toggle`, `listening_widgets`,
-  `update_banner`).
+  sur la grille), `chart_editor_screen.dart` (édition de grille),
+  `score_editor_screen.dart` (édition de partition), `widgets/` (`chord_grid_view`,
+  `lyric_sheet_view`, `lyrics_pane`, `abc_view` + `abc_surface*`, `meta_chip`,
+  `pill_toggle`, `listening_widgets`, `update_banner`).
 - `backend/` : **backend Go** de recherche en ligne (stdlib pure, zéro dépendance).
   Voir [`backend/README.md`](backend/README.md).
 
@@ -82,12 +83,18 @@ Détails complets dans [`backend/README.md`](backend/README.md) ; l'essentiel :
   instantané, vraies mesures), **e-chords**, **Cifra Club**,
   **Ultimate Guitar**, **GuitareTab**, **Songsterr** (accords structurés), **La Boîte à
   chansons** (répertoire francophone), **The Session** (airs trad, vraies
-  mesures lues dans l'ABC) pour les grilles ; **LRCLIB** pour les paroles. Une
-  source = un fichier dans `backend/search/sources/`. Non portée : les mélodies
-  de The Session.
+  mesures lues dans l'ABC) pour les grilles ; **LRCLIB** pour les paroles ;
+  **The Session** et la **collection Norbeck** pour les partitions (ABC, airs
+  traditionnels). Une source = un fichier dans `backend/search/sources/`.
+  Sources de partitions écartées (robots.txt, Cloudflare, PDF) : voir
+  `backend/README.md`.
 - **Aucun dédoublonnage ni plafond global** : un morceau trouvé par trois
   sources donne trois grilles, que l'app affiche comme trois versions du morceau
   (id `<titre>-<artiste>-<source>`), les paroles étant rattachées à chacune.
+  Une partition fait aussi sa propre version (une grille et une partition du
+  même air et de la même source partagent la leur).
+- **Filtre par type** sur l'écran de recherche : Tout · Grilles · Paroles ·
+  Partitions, avec le nombre de résultats de chacun.
 - **Source persistée** : à l'ajout, l'index de la bibliothèque perso garde
   `sources: {<type>: <source>}` (`Representation.source`) ; la liste et l'écran
   morceau affichent « via iReal Pro » (`ui/source_label.dart`). Une grille
@@ -259,10 +266,63 @@ l'original ». « Créer une grille » sur un morceau qui n'en a pas.
   Récupérables via **LRCLIB** (bouton dans la vue) et **conservées en local**
   (fichier `.pro` sur Android, `localStorage` sur web). Permission INTERNET dans le
   manifest principal.
-- **Mélodie** : `assets/scores/<id>.abc` (**notation ABC**, rendue par **abcjs**
-  embarqué hors-ligne dans `assets/abcjs/`, dans une WebView `webview_flutter`).
-  Rendu real book : une portée clef de sol + accords au-dessus. Fiabilité surtout
-  sur l'APK Android (WebView).
+- **Partition** : `assets/scores/<id>.abc` ou bibliothèque perso (**notation
+  ABC** : une mélodie, ou plusieurs portées via `V:`), rendue par **abcjs**
+  embarqué hors-ligne (`assets/abcjs/`). Voir « Partitions » plus bas.
+
+## Partitions (vue Partition, édition)
+
+- **Rendu** : `widgets/abc_view.dart` génère une page HTML autonome (abcjs +
+  petit protocole JSON : l'app envoie `render {abc, sel, editable}`, la page
+  répond `ready` puis `select {start, end, step}`). Hôte par import
+  conditionnel `abc_surface*.dart` : **WebView** + canal `Rubato` en natif,
+  **iframe** + `postMessage` sur le web. Mise en page par `wrap` d'abcjs
+  (2 mesures par ligne sur téléphone, 3–4 au-delà). Vérifiable hors appareil :
+  la page tourne dans l'image Docker `selenium/node-chromium` (chromium
+  headless, `--dump-dom` / `--screenshot`).
+- **Modèle** : `domain/abc.dart`, Dart pur et testé (`test/abc_test.dart`).
+  `AbcScore` découpe le corps en éléments (note, silence, accord plaqué,
+  barre, symbole) avec leur offset, **le même que le `startChar` d'abcjs** :
+  une sélection = l'offset d'un élément. `AbcEditing` réécrit le texte :
+  insérer (une note posée sur un silence le **remplit** sans déborder la
+  mesure, puis passe au silence suivant), supprimer (note → silence de même
+  durée, silence → rien), degré ±, octave, altération, durée (raccourcir
+  laisse un silence, allonger prend sur le suivant), symbole d'accord,
+  champs d'en-tête, clef. Unité par défaut selon la norme (1/16 sous 3/4).
+- **Éditeur** (`score_editor_screen.dart`) : toucher un élément le
+  sélectionne, **glisser une note** la monte/descend (drag abcjs) ; palette
+  durées · notes Do…Si (octave la plus proche de la note précédente) ·
+  silence · ♯♭♮ · degré/octave · accord · barre · supprimer ; une durée
+  choisie juste après une saisie vaut pour la note suivante, sinon elle
+  modifie l'élément touché. Fiche titre / compositeur / mesure / tonalité /
+  tempo / clef ; mode **Code ABC** avec aperçu (plusieurs voix, paroles…).
+- **Lecture audio** : barre en bas de la page (▶/pause, retour au début,
+  progression, tempo 40–200 %, accords joués ou non, instrument : piano,
+  guitare, violon, flûte, saxo), synthé abcjs (`CreateSynth` +
+  `TimingCallbacks`, la note jouée passe en laiton et la page suit). La barre
+  est **dans la page** car un navigateur n'ouvre le son que sur un geste fait
+  dans la page. Sons (un MP3 par note, ~80 Ko) téléchargés à la demande
+  depuis `paulrosen.github.io/midi-js-soundfonts/abcjs/` (CORS ouvert), donc
+  **réseau nécessaire** à la première lecture. Dans l'éditeur, toucher une
+  note la fait entendre. Testé dans chromium headless piloté par
+  `chromedriver` (WebDriver en HTTP, même image Docker).
+- **Import** (`ui/score_import.dart`, `file_picker`) : MusicXML (`.musicxml`,
+  `.xml`, `.mxl` compressé, UTF-8 ou UTF-16) ou ABC, depuis la Bibliothèque
+  (nouveau morceau `import-<titre>`, source « fichier importé ») ou la vue
+  Partition (ouvre l'éditeur, remplace à l'enregistrement). Conversion en
+  Dart pur, `codec/musicxml_codec.dart` (`test/musicxml_test.dart`) : une
+  voix ABC par portée × voix MusicXML (voix d'une portée groupées entre
+  parenthèses dans `%%score`, portées d'une partie entre accolades), armure
+  et altérations dans la mesure, triolets, liaisons, appoggiatures, durées
+  non écrivables découpées en notes liées, reprises / fins, changements de
+  mesure et de tonalité, clefs, tempo, `<harmony>` → accords, paroles du 1er
+  couplet (`w:`). Validé sur le jeu d'exemples officiel MusicXML
+  (musicxml.com : Schubert, Mozart, Beethoven…) : rendu abcjs sans
+  avertissement. Non géré : `score-timewise`, nuances, ornements.
+- **Créer** une partition sur un morceau qui n'en a pas : modèle Mélodie
+  (clef de sol) ou Piano (`%%score {RH LH}`, deux portées), avec en option
+  la grille du morceau (une mesure de silence par mesure, accords au-dessus).
+  Enregistrée par `LibraryRepository.saveScore` (garde la source d'origine).
 
 ## Droit d'auteur — RÈGLE IMPORTANTE
 

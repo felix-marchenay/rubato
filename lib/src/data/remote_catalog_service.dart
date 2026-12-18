@@ -335,9 +335,9 @@ class RemoteCatalogService {
 
 /// Regroupe les résultats par morceau (titre + artiste), au fil de leur arrivée.
 ///
-/// Le backend ne dédoublonne pas : chaque grille est une **version** du morceau
-/// (une entrée par grille), et les paroles ou la mélodie se rattachent à toutes
-/// ses versions.
+/// Le backend ne dédoublonne pas : chaque grille ou partition est une
+/// **version** du morceau (une grille et une partition peuvent partager la
+/// même), et les paroles se rattachent à toutes ses versions.
 class _Aggregator {
   final Map<String, List<RemoteSong>> _byKey = {};
   final Map<String, OriginalKey> _originals = {};
@@ -399,7 +399,7 @@ class _Aggregator {
     final versions = _byKey.putIfAbsent(group, () => []);
     final original = _originals[group];
 
-    if (type != RepresentationType.chordGrid) {
+    if (!_primary.contains(type)) {
       if (versions.isEmpty) {
         versions.add(_song(versions, title, artist, {type: remote}, original));
         return true;
@@ -418,13 +418,16 @@ class _Aggregator {
     final i = versions.indexWhere((v) => !v.has(type));
     if (i >= 0) {
       final v = versions[i];
-      versions[i] = _song(versions, v.title, v.artist ?? '',
-          {...v.contents, type: remote}, original);
+      final contents = {...v.contents, type: remote};
+      versions[i] = type == RepresentationType.chordGrid
+          ? _song([...versions]..removeAt(i), v.title, v.artist ?? '',
+              contents, original)
+          : v.copyWith(contents: Map.unmodifiable(contents));
     } else {
       final shared = {
         for (final e in versions.firstOrNull?.contents.entries ??
             const <MapEntry<RepresentationType, RemoteContent>>[])
-          if (e.key != type) e.key: e.value,
+          if (!_primary.contains(e.key)) e.key: e.value,
       };
       versions.add(
           _song(versions, title, artist, {...shared, type: remote}, original));
@@ -432,8 +435,20 @@ class _Aggregator {
     return true;
   }
 
+  /// Types qui font une version à eux seuls : deux grilles ou deux partitions
+  /// d'un même morceau sont deux versions ; les paroles vont à toutes.
+  static const _primary = {
+    RepresentationType.chordGrid,
+    RepresentationType.score,
+  };
+
+  static String? _primarySource(Map<RepresentationType, RemoteContent> c) =>
+      c[RepresentationType.chordGrid]?.source ??
+      c[RepresentationType.score]?.source;
+
   /// L'identifiant sert de clé dans la bibliothèque perso : il porte la source
-  /// de la grille pour que deux versions ajoutées ne s'écrasent pas.
+  /// de la grille (ou de la partition) pour que deux versions ajoutées ne
+  /// s'écrasent pas.
   static RemoteSong _song(
       List<RemoteSong> versions,
       String title,
@@ -441,12 +456,10 @@ class _Aggregator {
       Map<RepresentationType, RemoteContent> contents,
       OriginalKey? original) {
     const slug = RemoteCatalogService.slug;
-    final grid = contents[RepresentationType.chordGrid]?.source;
+    final grid = _primarySource(contents);
     final rank = grid == null
         ? 0
-        : versions
-            .where((v) => v.sourceOf(RepresentationType.chordGrid) == grid)
-            .length;
+        : versions.where((v) => _primarySource(v.contents) == grid).length;
     return RemoteSong(
       id: [
         slug(title),

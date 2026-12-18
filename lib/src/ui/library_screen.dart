@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../data/library_repository.dart';
+import '../data/remote_catalog_service.dart';
+import '../domain/abc.dart';
 import '../domain/song.dart';
 import 'chart_screen.dart';
 import 'guide_screen.dart';
 import 'listen_screen.dart';
 import 'online_search_screen.dart';
+import 'score_import.dart';
 import 'source_label.dart';
 import 'theme.dart';
 import 'widgets/update_banner.dart';
@@ -43,6 +46,42 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (mounted) _reload();
   }
 
+  /// Nouveau morceau à partir d'un fichier de partition (MusicXML, ABC).
+  Future<void> _importScore() async {
+    final abc = await pickScoreFile(context);
+    if (abc == null || !mounted) return;
+    final s = AbcScore(abc);
+    final title = s.field('T') ?? 'Partition importée';
+    final song = Song(
+      id: 'import-${RemoteCatalogService.slug(title)}',
+      title: title,
+      artist: s.field('C'),
+    );
+    final ok = await _repository.saveScore(song, abc, source: 'import');
+    if (!mounted) return;
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Stockage local indisponible : partition non importée.')));
+      return;
+    }
+    _reload();
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ChartScreen(
+        song: Song(
+          id: song.id,
+          title: song.title,
+          artist: song.artist,
+          representations: [
+            LibraryRepository.storeRepresentation(song.id, RepresentationType.score,
+                source: 'import'),
+          ],
+        ),
+        repository: _repository,
+        onChartSaved: _reload,
+      ),
+    ));
+  }
+
   List<Song> _filter(List<Song> songs) {
     if (_query.trim().isEmpty) return songs;
     final q = _query.toLowerCase();
@@ -76,6 +115,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
             icon: const Icon(Icons.graphic_eq),
             color: p.brass,
             tooltip: 'Écouter : reconnaître l\'accord joué',
+          ),
+          IconButton(
+            onPressed: _importScore,
+            icon: const Icon(Icons.upload_file),
+            color: p.brass,
+            tooltip: 'Importer une partition (MusicXML, ABC)',
           ),
           IconButton(
             onPressed: _openOnlineSearch,

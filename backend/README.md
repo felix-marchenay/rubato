@@ -35,7 +35,8 @@ backend/
       ultimateguitar.go  Ultimate Guitar
       songsterr.go   Songsterr
       boiteachansons.go  La Boîte à chansons
-      thesession.go  The Session (airs trad, accords lus dans l'ABC)
+      thesession.go  The Session (airs trad : partition ABC + accords lus dedans)
+      norbeck.go     collection Norbeck (airs trad, partitions ABC)
       match.go       filtre « tous les mots de la requête » (recherches floues)
       lrclib.go      LRCLIB (paroles)
       data/          le corpus iReal pré-parsé, embarqué dans le binaire
@@ -57,7 +58,8 @@ Le `Dockerfile` ne sert **qu'au déploiement** : en dev, le service `backend` du
 | `guitaretab`     | grilles  | guitaretab.com, HTML simple ; pages « chords » seules, une ligne = un `<span class="js-tab-row">` |
 | `songsterr`      | grilles  | API JSON de recherche + état JSON de la page « chords » : accords **structurés** (fondamentale, type, basse) |
 | `boiteachansons` | grilles  | répertoire **francophone** ; recherche en POST (JSON), accords dans `data-a` |
-| `thesession`     | grilles  | airs trad irlandais, API JSON ouverte ; accords et **vraies mesures** lus dans l'ABC |
+| `thesession`     | grilles, partitions | airs trad irlandais, API JSON ouverte ; la partition ABC (en-tête reconstitué) et, si une version est harmonisée, ses accords en **vraies mesures** |
+| `norbeck`        | partitions | collection de Henrik Norbeck (plus de 3 000 airs irlandais, suédois…) : recherche approchée en POST, puis l'ABC brut de chaque air (`getabc.asp`) |
 | `lrclib`         | paroles  | API JSON ouverte, paroles → ChordPro, un seul appel            |
 
 Ajouter une source = un fichier dans `search/sources/` qui implémente
@@ -96,9 +98,19 @@ Certaines recherches sont floues ou trop strictes, d'où quelques ajustements :
   l'artiste : « la boheme aznavour » n'y trouve rien. La source relance donc
   en retirant des mots (« la boheme », puis « boheme aznavour »…, 4 requêtes
   au plus) et ne garde que les morceaux qui contiennent les mots retirés.
-- **The Session** : beaucoup de versions d'un air n'ont pas d'accords ; on
-  prend la première qui en a. Une mesure sans accord reprend le précédent
-  (convention du corpus iReal), une partie sans aucun accord est écartée.
+- **The Session** : beaucoup de versions d'un air n'ont pas d'accords ; la
+  grille vient de la première qui en a. Une mesure sans accord reprend le
+  précédent (convention du corpus iReal), une partie sans aucun accord est
+  écartée. La partition est cette même version (accords au-dessus), à défaut
+  la première ; l'API ne donne que le corps de l'ABC, l'en-tête (`T:`, `R:`,
+  `M:`, `L:1/8`, `K:` en graphie ABC, « Edorian » → `Edor`) est reconstitué et
+  les sauts de ligne « ! » du site redeviennent des sauts de ligne.
+- **Norbeck** : recherche approchée (50 résultats au plus) filtrée par
+  `matchesWords` sur titre + rythme, « the » retiré (Norbeck l'enlève de ses
+  titres). L'auteur demande de ne pas republier ses fichiers en
+  téléchargement : ils sont lus à la demande, air par air, jamais mis en
+  corpus. L'interprète des deux sources trad est le rythme (« reel ») : un air
+  trouvé des deux côtés tombe dans le même groupe de l'app.
 
 ## Contrat d'API
 
@@ -186,6 +198,9 @@ Les sources de **grilles** renvoient des feuilles complètes (accords **+
 paroles**). Le backend n'en extrait que l'**harmonie** : aucune parole ne sort de
 ces sources-là. Le format pivot le garantit structurellement (une grille n'a pas
 de champ pour des paroles), et les tests le vérifient.
+
+Les **partitions** (mélodies) ne viennent que de The Session et de Norbeck :
+des airs traditionnels, transmis tels quels à la demande de l'utilisateur.
 
 Les **paroles** ne viennent que de LRCLIB, en relais direct de ce que
 l'utilisateur demande — comme le fait déjà le bouton « récupérer les paroles » de
@@ -394,11 +409,19 @@ de mesure dans leurs feuilles.
 
 ## Sources non portées (dette assumée)
 
-Du backend JS, il reste deux choses non portées :
+Du backend JS, il reste une chose non portée :
 
-- **The Session — mélodies** (ABC) — la source `thesession` n'en extrait que
-  les accords ; plus de mélodie dans la recherche en ligne. Les `.abc` déposés
-  dans `assets/scores/` marchent toujours, et le contrat prévoit déjà la nature
-  `score` : le même appel (`/tunes/<id>?format=json`) suffirait.
 - **Forum iReal Pro en direct** (grilles) — le corpus embarqué couvre le même
   besoin sans réseau ni anti-bot ; le scraping live du forum n'a pas été repris.
+
+## Partitions : sources écartées
+
+Recherchées pour la vue Partition, non retenues :
+
+- **abcnotation.com** (le grand moteur de recherche ABC) : son robots.txt
+  interdit `/searchTunes` et le téléchargement des fichiers.
+- **Traditional Tune Archive**, **Folk Tune Finder**, **CPDL** : derrière un
+  défi Cloudflare (403), et tunearch interdit tout dans son robots.txt.
+- **Mutopia**, **IMSLP** : du classique libre de droits, mais en PDF, MIDI ou
+  LilyPond, pas en ABC ; il faudrait un type « PDF » ou un convertisseur.
+- Mélodies de jazz ou de pop : sous droits, aucune source libre.
